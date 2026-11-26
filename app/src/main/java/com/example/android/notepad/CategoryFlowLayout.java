@@ -4,8 +4,9 @@ import android.content.Context;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
-/** 按控件实际宽度自动换行，适配窄屏、横屏和系统大字体。 */
+/** 分类按钮固定排成一行；空间不足时按内容宽度同比收缩，避免末项超出屏幕。 */
 public class CategoryFlowLayout extends ViewGroup {
     public CategoryFlowLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -15,51 +16,53 @@ public class CategoryFlowLayout extends ViewGroup {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
-        int gap = NoteCategories.dp(getContext(), 8);
-        int used = 0;
-        int rowHeight = 0;
-        int height = getPaddingTop() + getPaddingBottom();
-        for (int i = 0; i < getChildCount(); i++) {
+        int count = getChildCount();
+        int gap = NoteCategories.dp(getContext(), 4);
+        int total = 0;
+        int[] desiredWidths = new int[count];
+        for (int i = 0; i < count; i++) {
             View child = getChildAt(i);
-            if (child.getVisibility() == GONE) {
-                continue;
+            if (child instanceof TextView) {
+                ((TextView) child).setTextScaleX(1f);
             }
             child.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            if (used > 0 && used + child.getMeasuredWidth() > available) {
-                height += rowHeight + gap;
-                used = 0;
-                rowHeight = 0;
+            desiredWidths[i] = child.getMeasuredWidth();
+            total += desiredWidths[i];
+        }
+        int contentWidth = Math.max(0, available - gap * Math.max(0, count - 1));
+        int assigned = 0;
+        int height = 0;
+        for (int i = 0; i < count; i++) {
+            View child = getChildAt(i);
+            // 末项吸收像素取整误差，保证所有按钮都在可用宽度以内。
+            int childWidth = i == count - 1 ? contentWidth - assigned
+                    : total == 0 ? 0 : (int) ((long) contentWidth * desiredWidths[i] / total);
+            assigned += childWidth;
+            if (child instanceof TextView) {
+                TextView text = (TextView) child;
+                int textSpace = Math.max(1, childWidth - text.getCompoundPaddingLeft()
+                        - text.getCompoundPaddingRight());
+                float textWidth = text.getPaint().measureText(text.getText().toString());
+                text.setTextScaleX(Math.min(1f, textSpace / Math.max(1f, textWidth)));
             }
-            used += child.getMeasuredWidth() + gap;
-            rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
+            child.measure(MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            height = Math.max(height, child.getMeasuredHeight());
         }
         setMeasuredDimension(resolveSize(width, widthMeasureSpec),
-                resolveSize(height + rowHeight, heightMeasureSpec));
+                resolveSize(height + getPaddingTop() + getPaddingBottom(), heightMeasureSpec));
     }
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        int gap = NoteCategories.dp(getContext(), 8);
         int x = getPaddingLeft();
-        int y = getPaddingTop();
-        int rowHeight = 0;
-        int limit = right - left - getPaddingRight();
+        int gap = NoteCategories.dp(getContext(), 4);
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
-            if (child.getVisibility() == GONE) {
-                continue;
-            }
-            int width = child.getMeasuredWidth();
-            int height = child.getMeasuredHeight();
-            if (x > getPaddingLeft() && x + width > limit) {
-                x = getPaddingLeft();
-                y += rowHeight + gap;
-                rowHeight = 0;
-            }
-            child.layout(x, y, x + width, y + height);
-            x += width + gap;
-            rowHeight = Math.max(rowHeight, height);
+            child.layout(x, getPaddingTop(), x + child.getMeasuredWidth(),
+                    getPaddingTop() + child.getMeasuredHeight());
+            x += child.getMeasuredWidth() + gap;
         }
     }
 }

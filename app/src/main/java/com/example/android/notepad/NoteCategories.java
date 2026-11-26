@@ -53,12 +53,17 @@ final class NoteCategories {
         Context context = container.getContext();
         for (int category = ALL; category < LABELS.length; category++) {
             final int value = category;
-            TextView button = new TextView(context);
+            TextView button = new CategoryFilterButton(context);
             bind(button, value);
-            button.setGravity(Gravity.CENTER);
-            button.setTextSize(14);
+            button.setTextSize(12);
             button.setTextColor(Color.rgb(30, 41, 59));
-            button.setPadding(dp(context, 12), 0, dp(context, 12), 0);
+            button.setPadding(dp(context, 4), 0, dp(context, 4), 0);
+            // 筛选栏使用更小的图标；编辑器和条目里的分类图标不受影响。
+            Drawable icon = button.getCompoundDrawables()[0];
+            icon.setBounds(0, 0, dp(context, 16), dp(context, 16));
+            button.setCompoundDrawables(icon, null, null, null);
+            button.setCompoundDrawablePadding(dp(context, 3));
+            button.setSingleLine(true);
             button.setSelected(value == selected);
             button.setFocusable(true);
             GradientDrawable background = new GradientDrawable();
@@ -67,8 +72,8 @@ final class NoteCategories {
             background.setStroke(dp(context, 1), value == selected
                     ? Color.rgb(37, 99, 235) : Color.rgb(226, 232, 240));
             button.setBackgroundDrawable(background);
-            // 最小点击高度为 48dp，大字体时允许自然增高。
-            button.setMinHeight(dp(context, 48));
+            // 压缩分类栏高度，仍保留完整名称和图标。
+            button.setMinHeight(dp(context, 40));
             ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             container.addView(button, params);

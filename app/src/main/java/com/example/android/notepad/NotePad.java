@@ -139,6 +139,9 @@ public final class NotePad {
          */
         public static final String COLUMN_NAME_NOTE = "note";
 
+        /** 富文本结构单独保存；note 字段继续存纯文本，供搜索和旧客户端读取。 */
+        public static final String COLUMN_NAME_RICH_TEXT = "rich_text";
+
         /**
          * Column name for the creation timestamp
          * <P>Type: INTEGER (long from System.curentTimeMillis())</P>

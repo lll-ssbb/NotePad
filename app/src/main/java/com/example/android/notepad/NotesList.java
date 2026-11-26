@@ -19,6 +19,9 @@ package com.example.android.notepad;
 import com.example.android.notepad.NotePad;
 
 import android.app.ListActivity;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ObjectAnimator;
 import android.app.LoaderManager;
 import android.content.ClipboardManager;
 import android.content.ClipData;
@@ -35,6 +38,7 @@ import android.os.Handler;
 import android.util.Log;
 import android.view.ContextMenu;
 import android.view.Menu;
+import android.view.MotionEvent;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
@@ -42,6 +46,8 @@ import android.view.ViewGroup;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AdapterView;
 import android.widget.ListView;
+import android.widget.GridView;
+import android.widget.AbsListView;
 import android.widget.SimpleCursorAdapter;
 import android.widget.SearchView;
 import android.widget.TextView;
@@ -72,6 +78,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             NotePad.Notes.COLUMN_NAME_TITLE, // 1
             NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, // 2：最后保存时间（毫秒）
             NotePad.Notes.COLUMN_NAME_CATEGORY, // 3：分类编号
+            "preview", // 4：仅截取有限正文用于卡片摘要
     };
 
     /** The index of the title column */
@@ -83,9 +90,40 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private static final String STATE_CATEGORY_FILTER = "category_filter";
 
     private SimpleCursorAdapter mAdapter;
+    private SimpleCursorAdapter mCardAdapter;
+    private GridView mGridView;
+    private boolean mCardsMode;
+    private static final String VIEW_PREFERENCES = "note_display";
+    private static final String KEY_CARDS_MODE = "cards_mode";
     private TextView mEmptyView;
     private String mSearchQuery = "";
     private int mCategoryFilter = NoteCategories.ALL;
+
+    private FloatingAddButton mFloatingAdd;
+    private ObjectAnimator mAddFade;
+    private boolean mListResumed;
+    private boolean mTouchActive;
+    private boolean mListScrolling;
+    private final Handler mAddHandler = new Handler();
+    private static final long ADD_IDLE_MILLIS = 3000;
+    private final Runnable mHideAdd = new Runnable() {
+        @Override
+        public void run() {
+            if (!mListResumed || mTouchActive || mListScrolling) {
+                return;
+            }
+            // 静止满 3 秒才开始淡出，淡出后不再拦截点击。
+            mAddFade = ObjectAnimator.ofFloat(mFloatingAdd, "alpha", 1f, 0f);
+            mAddFade.setDuration(700);
+            mAddFade.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    mFloatingAdd.setVisibility(View.INVISIBLE);
+                }
+            });
+            mAddFade.start();
+        }
+    };
 
     // 合并连续输入事件，避免用户每输入一个字符就立即查询数据库。
     private final Handler mSearchHandler = new Handler();
@@ -156,18 +194,35 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         SimpleCursorAdapter adapter = new SimpleCursorAdapter(
                 this, R.layout.noteslist_item, null, dataColumns, viewIDs, 0);
         mAdapter = adapter;
+        mCardAdapter = new SimpleCursorAdapter(this, R.layout.notesgrid_item, null,
+                new String[] { NotePad.Notes.COLUMN_NAME_TITLE,
+                        NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
+                        NotePad.Notes.COLUMN_NAME_CATEGORY, "preview" },
+                new int[] { android.R.id.text1, R.id.note_time,
+                        R.id.note_category_label, R.id.note_preview }, 0);
 
         // 复用格式化器，并明确使用中国标准时间，避免模拟器默认时区为 UTC。
         final SimpleDateFormat timeFormat =
                 new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
         timeFormat.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-        adapter.setViewBinder(new SimpleCursorAdapter.ViewBinder() {
+        final SimpleDateFormat cardTimeFormat =
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+        cardTimeFormat.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        SimpleCursorAdapter.ViewBinder binder = new SimpleCursorAdapter.ViewBinder() {
             @Override
             public boolean setViewValue(View view, Cursor cursor, int columnIndex) {
                 if (view.getId() == android.R.id.text1) {
                     String title = cursor.getString(columnIndex);
                     ((TextView) view).setText(title == null || title.trim().isEmpty()
                             || "<Untitled>".equals(title) ? getString(R.string.note_untitled) : title);
+                    return true;
+                }
+                if (view.getId() == R.id.note_preview) {
+                    String preview = cursor.getString(columnIndex);
+                    // 摘要只压缩换行；完整正文仍用于搜索与编辑，避免截断笔记本身。
+                    preview = preview == null ? "" : preview.replaceAll("\\s+", " ").trim();
+                    ((TextView) view).setText(preview.isEmpty()
+                            ? getString(R.string.note_preview_empty) : preview);
                     return true;
                 }
                 if (view.getId() == R.id.note_category_label) {
@@ -187,16 +242,49 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                 } else {
                     long timestamp = cursor.getLong(columnIndex);
                     String formattedTime = timeFormat.format(new Date(timestamp));
-                    timeView.setText(getString(R.string.note_updated_at, formattedTime));
+                    timeView.setText("card".equals(view.getTag())
+                            ? cardTimeFormat.format(new Date(timestamp))
+                            : getString(R.string.note_updated_at, formattedTime));
                 }
 
                 // 返回 true，避免适配器将格式化结果覆盖为原始毫秒值。
                 return true;
             }
-        });
+        };
+        adapter.setViewBinder(binder);
+        mCardAdapter.setViewBinder(binder);
 
         // Sets the ListView's adapter to be the cursor adapter that was just created.
         setListAdapter(adapter);
+        mGridView = (GridView) findViewById(R.id.notes_grid);
+        mGridView.setAdapter(mCardAdapter);
+        mGridView.setOnItemClickListener((parent, view, position, id) ->
+                onListItemClick(getListView(), view, position, id));
+        mGridView.setOnCreateContextMenuListener(this);
+        mCardsMode = getSharedPreferences(VIEW_PREFERENCES, MODE_PRIVATE)
+                .getBoolean(KEY_CARDS_MODE, false);
+        findViewById(R.id.view_mode_list).setOnClickListener(view -> setCardsMode(false));
+        findViewById(R.id.view_mode_cards).setOnClickListener(view -> setCardsMode(true));
+        updateDisplayMode();
+        mFloatingAdd = (FloatingAddButton) findViewById(R.id.floating_add);
+        mFloatingAdd.setOnClickListener(view -> createNote());
+        // 惯性滚动也算“移动”，只有停止滚动后才开始计算静止时间。
+        AbsListView.OnScrollListener scrollListener = new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int state) {
+                if (view.getVisibility() != View.VISIBLE) {
+                    return;
+                }
+                mListScrolling = state != SCROLL_STATE_IDLE;
+                revealAddButton();
+            }
+
+            @Override
+            public void onScroll(AbsListView view, int first, int visible, int total) {
+            }
+        };
+        getListView().setOnScrollListener(scrollListener);
+        mGridView.setOnScrollListener(scrollListener);
 
         SearchView searchView = (SearchView) findViewById(R.id.search_notes);
         // 先恢复文本再注册监听，避免旋转屏幕时触发多余查询。
@@ -214,6 +302,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
             @Override
             public boolean onQueryTextChange(String newText) {
+                revealAddButton();
                 mSearchQuery = newText.trim();
                 mSearchHandler.removeCallbacks(mSearchRunnable);
                 mSearchHandler.postDelayed(mSearchRunnable, SEARCH_DELAY_MILLIS);
@@ -257,7 +346,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             }
         }
 
-        // 正文只参与数据库筛选，不加载到列表中，减少数据传输与内存占用。
+        // 列表与卡片共享后台查询，仅加载 240 字符摘要，不读取完整长文。
         return new CursorLoader(this, getIntent().getData(), PROJECTION,
                 selection, selectionArgs, NotePad.Notes.DEFAULT_SORT_ORDER);
     }
@@ -268,11 +357,15 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                 ? R.string.notes_empty : R.string.notes_search_empty);
         // CursorLoader 管理游标的关闭；这里仅交换游标，不能手动关闭旧游标。
         mAdapter.swapCursor(data);
+        mCardAdapter.swapCursor(data);
+        updateDisplayMode();
     }
 
     @Override
     public void onLoaderReset(Loader<Cursor> loader) {
         mAdapter.swapCursor(null);
+        mCardAdapter.swapCursor(null);
+        updateDisplayMode();
     }
 
     @Override
@@ -286,7 +379,31 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     protected void onDestroy() {
         // 防止界面销毁后，尚未执行的输入回调继续访问 Activity。
         mSearchHandler.removeCallbacks(mSearchRunnable);
+        mAddHandler.removeCallbacks(mHideAdd);
         super.onDestroy();
+    }
+
+    /** 切换仅影响展示，保留搜索、分类、笔记顺序和各视图的滚动位置。 */
+    private void setCardsMode(boolean cardsMode) {
+        mCardsMode = cardsMode;
+        mListScrolling = false;
+        getSharedPreferences(VIEW_PREFERENCES, MODE_PRIVATE).edit()
+                .putBoolean(KEY_CARDS_MODE, cardsMode).apply();
+        updateDisplayMode();
+        revealAddButton();
+    }
+
+    /** 两种控件共用一个空状态，由这里统一管理，避免空列表重新显示旧模式。 */
+    private void updateDisplayMode() {
+        boolean empty = mAdapter.getCount() == 0;
+        getListView().setVisibility(!mCardsMode && !empty ? View.VISIBLE : View.GONE);
+        mGridView.setVisibility(mCardsMode && !empty ? View.VISIBLE : View.GONE);
+        mEmptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        View surface = findViewById(R.id.notes_surface);
+        surface.setBackgroundResource(mCardsMode ? android.R.color.transparent
+                : R.drawable.notes_list_background);
+        findViewById(R.id.view_mode_list).setSelected(!mCardsMode);
+        findViewById(R.id.view_mode_cards).setSelected(mCardsMode);
     }
 
     /** 点击分类立即筛选；清空搜索框只清空关键词，不清空当前分类。 */
@@ -426,7 +543,60 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     @Override
     protected void onResume() {
         super.onResume();
+        mListResumed = true;
+        mTouchActive = false;
+        mListScrolling = false;
         AppearanceSettings.apply(this);
+        revealAddButton();
+    }
+
+    @Override
+    protected void onPause() {
+        mListResumed = false;
+        mAddHandler.removeCallbacks(mHideAdd);
+        if (mAddFade != null) {
+            mAddFade.cancel();
+            mAddFade = null;
+        }
+        super.onPause();
+    }
+
+    /** 不消费触摸事件，保证笔记点击、长按、搜索与滚动继续交给原控件处理。 */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+            mTouchActive = true;
+            revealAddButton();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mTouchActive = false;
+            revealAddButton();
+        }
+        return handled;
+    }
+
+    /** 触摸或滚动时立即恢复，手指释放且滚动结束后重新计时。 */
+    private void revealAddButton() {
+        if (!mListResumed || mFloatingAdd == null) {
+            return;
+        }
+        mAddHandler.removeCallbacks(mHideAdd);
+        if (mAddFade != null) {
+            mAddFade.cancel();
+            mAddFade = null;
+        }
+        mFloatingAdd.setAlpha(1f);
+        mFloatingAdd.setVisibility(View.VISIBLE);
+        if (!mTouchActive && !mListScrolling) {
+            mAddHandler.postDelayed(mHideAdd, ADD_IDLE_MILLIS);
+        }
+    }
+
+    /** 浮动加号沿用原来的新增逻辑，并继承当前选中的分类。 */
+    private void createNote() {
+        startActivity(new Intent(Intent.ACTION_INSERT, getIntent().getData())
+                .putExtra(NoteCategories.EXTRA_CATEGORY, NoteCategories.normalize(mCategoryFilter)));
     }
 
     @Override
@@ -435,17 +605,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             AppearanceSettings.showPicker(this);
             return true;
         }
-        if (item.getItemId() == R.id.menu_add) {
-            /*
-             * Launches a new Activity using an Intent. The intent filter for the Activity
-             * has to have action ACTION_INSERT. No category is set, so DEFAULT is assumed.
-             * In effect, this starts the NoteEditor Activity in NotePad.
-             */
-            // 在指定分类中新建时默认使用该分类；“全部”视图默认未分类。
-            startActivity(new Intent(Intent.ACTION_INSERT, getIntent().getData())
-                    .putExtra(NoteCategories.EXTRA_CATEGORY, NoteCategories.normalize(mCategoryFilter)));
-            return true;
-        } else if (item.getItemId() == R.id.menu_paste) {
+        if (item.getItemId() == R.id.menu_paste) {
             /*
              * Launches a new Activity using an Intent. The intent filter for the Activity
              * has to have action ACTION_PASTE. No category is set, so DEFAULT is assumed.
@@ -492,7 +652,8 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
          * the adapter associated all of the data for a note with its list item. As a result,
          * getItem() returns that data as a Cursor.
          */
-        Cursor cursor = (Cursor) getListAdapter().getItem(info.position);
+        Cursor cursor = (Cursor) (view == mGridView ? mCardAdapter : mAdapter)
+                .getItem(info.position);
 
         // If the cursor is empty, then for some reason the adapter can't get the data from the
         // provider, so returns null to the caller.

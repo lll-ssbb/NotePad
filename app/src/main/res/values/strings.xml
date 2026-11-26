@@ -67,4 +67,7 @@
     <string name="category_life">生活</string>
     <string name="category_choose">选择分类</string>
     <string name="category_label">笔记分类</string>
+    <string name="view_mode_list">列表模式</string>
+    <string name="view_mode_cards">卡片模式</string>
+    <string name="note_preview_empty">暂无正文</string>
 </resources>

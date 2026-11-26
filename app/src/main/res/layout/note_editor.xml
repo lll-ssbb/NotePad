@@ -1,70 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 外层背景与正文纸面分开，切换配色时不重建页面，避免影响输入状态。 -->
+<!-- 全部采用原生控件；adjustResize 保证底部工具栏始终位于输入法上方。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/page_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="16dp"
+    android:id="@+id/page_root" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical"
     android:background="@color/page_background">
-
-    <LinearLayout
-        android:id="@+id/editor_surface"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="20dp"
-        android:background="@color/surface">
-
-        <!-- 图标与名称同时展示，不依赖颜色区分类别。 -->
-        <Spinner
-            android:id="@+id/note_category"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:contentDescription="@string/category_label"
-            android:prompt="@string/category_choose"
+    <LinearLayout android:id="@+id/editor_surface" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:orientation="vertical" android:background="@color/surface">
+        <Spinner android:id="@+id/note_category" android:layout_width="wrap_content"
+            android:layout_height="40dp" android:layout_marginLeft="12dp"
+            android:contentDescription="@string/category_label" android:prompt="@string/category_choose"
             android:spinnerMode="dropdown" />
-
-        <!-- 标题与正文通过字号和留白区分，不使用额外装饰。 -->
-        <EditText
-            android:id="@+id/note_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="56dp"
-            android:background="@android:color/transparent"
-            android:padding="0dp"
-            android:hint="@string/note_title_hint"
-            android:inputType="textCapSentences"
-            android:singleLine="true"
-            android:imeOptions="actionNext"
-            android:nextFocusForward="@+id/note"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="16dp"
-            android:background="@color/divider" />
-
-        <!-- 使用原生多行输入框，去掉逐行绘制横线的开销。 -->
-        <EditText
-            android:id="@id/note"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:padding="0dp"
-            android:scrollbars="vertical"
-            android:gravity="top"
-            android:hint="@string/note_content_hint"
-            android:inputType="textMultiLine|textCapSentences"
-            android:lineSpacingExtra="6dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
-            android:textSize="18sp" />
+        <EditText android:id="@+id/note_title" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="52dp"
+            android:layout_marginLeft="18dp" android:layout_marginRight="18dp"
+            android:background="@android:color/transparent" android:padding="0dp"
+            android:hint="@string/note_title_hint" android:inputType="textCapSentences"
+            android:singleLine="true" android:imeOptions="actionNext" android:nextFocusForward="@+id/note"
+            android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary"
+            android:textSize="26sp" android:textStyle="bold" />
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:layout_marginLeft="18dp" android:layout_marginRight="18dp"
+            android:layout_marginTop="8dp" android:background="@color/divider" />
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <com.example.android.notepad.RichNoteEditText android:id="@id/note"
+                android:layout_width="match_parent" android:layout_height="match_parent"
+                android:background="@android:color/transparent" android:paddingLeft="18dp"
+                android:paddingRight="18dp" android:paddingTop="14dp" android:paddingBottom="32dp"
+                android:scrollbars="vertical" android:gravity="top"
+                android:hint="@string/note_content_hint" android:inputType="textMultiLine|textCapSentences"
+                android:lineSpacingExtra="6dp" android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary" android:textSize="18sp" />
+        </FrameLayout>
+        <com.example.android.notepad.EditorToolbar android:id="@+id/editor_toolbar"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
     </LinearLayout>
 </LinearLayout>

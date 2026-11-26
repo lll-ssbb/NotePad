@@ -63,7 +63,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     /**
      * The database version
      */
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 4;
 
     /**
      * A projection map used to select columns from the database
@@ -137,6 +137,11 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Creates a new projection map instance. The map returns a column name
         // given a string. The two are usually equal.
         sNotesProjectionMap = new HashMap<String, String>();
+        sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_RICH_TEXT,
+                NotePad.Notes.COLUMN_NAME_RICH_TEXT);
+        // 卡片只读取有限摘要，不将整篇正文放入游标窗口。
+        sNotesProjectionMap.put("preview", "substr(" + NotePad.Notes.COLUMN_NAME_NOTE
+                + ", 1, 240) AS preview");
         sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_CATEGORY,
                 NotePad.Notes.COLUMN_NAME_CATEGORY);
 
@@ -199,7 +204,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                    + NotePad.Notes.COLUMN_NAME_NOTE + " TEXT,"
                    + NotePad.Notes.COLUMN_NAME_CREATE_DATE + " INTEGER,"
                    + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER,"
-                   + NotePad.Notes.COLUMN_NAME_CATEGORY + " INTEGER NOT NULL DEFAULT 0"
+                   + NotePad.Notes.COLUMN_NAME_CATEGORY + " INTEGER NOT NULL DEFAULT 0,"
+                   + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT ''"
                    + ");");
        }
 
@@ -214,6 +220,11 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
            if (oldVersion < 3) {
                db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
                        + NotePad.Notes.COLUMN_NAME_CATEGORY + " INTEGER NOT NULL DEFAULT 0");
+           }
+           // 新增格式列，不转换或删除任何旧正文。
+           if (oldVersion < 4) {
+               db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                       + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT ''");
            }
        }
    }

@@ -24,6 +24,12 @@ final class AppearanceSettings {
             Color.rgb(247, 252, 249), Color.rgb(255, 252, 245)
     };
 
+    // 加号采用与背景协调、能衬托白色图标的深色，顺序与背景配色一致。
+    private static final int[] ADD_COLORS = {
+            Color.rgb(37, 99, 235), Color.rgb(29, 78, 216),
+            Color.rgb(4, 120, 87), Color.rgb(180, 83, 9)
+    };
+
     private AppearanceSettings() {
     }
 
@@ -42,6 +48,10 @@ final class AppearanceSettings {
         View page = activity.findViewById(R.id.page_root);
         if (page != null) {
             page.setBackgroundColor(PAGE_COLORS[selected]);
+        }
+        FloatingAddButton add = (FloatingAddButton) activity.findViewById(R.id.floating_add);
+        if (add != null) {
+            add.setButtonColor(ADD_COLORS[selected]);
         }
         View paper = activity.findViewById(R.id.editor_surface);
         if (paper != null) {

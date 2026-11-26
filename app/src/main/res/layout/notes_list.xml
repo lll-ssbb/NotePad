@@ -1,62 +1,123 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@color/page_background"
     android:focusableInTouchMode="true">
 
-    <SearchView
-        android:id="@+id/search_notes"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="52dp"
-        android:layout_margin="16dp"
-        android:background="@drawable/search_background"
-        android:queryBackground="@android:color/transparent"
-        android:submitBackground="@android:color/transparent"
-        android:iconifiedByDefault="false"
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:queryHint="@string/search_notes_hint" />
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-    <!-- 分类按实际宽度自动换行，所有入口始终完整可见。 -->
-    <com.example.android.notepad.CategoryFlowLayout
-        android:id="@+id/category_filters"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp"
-        android:paddingBottom="16dp" />
-
-    <com.example.android.notepad.RoundedListLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginLeft="16dp"
-        android:layout_marginRight="16dp"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/notes_list_background">
-
-        <!-- 保留系统 ID，继续由 ListActivity 管理列表和空状态。 -->
-        <ListView
-            android:id="@android:id/list"
+        <SearchView
+            android:id="@+id/search_notes"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent"
-            android:divider="@color/divider"
-            android:dividerHeight="1dp"
-            android:clipToPadding="false" />
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:layout_margin="16dp"
+            android:background="@drawable/search_background"
+            android:queryBackground="@android:color/transparent"
+            android:submitBackground="@android:color/transparent"
+            android:iconifiedByDefault="false"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:queryHint="@string/search_notes_hint" />
 
-        <TextView
-            android:id="@android:id/empty"
+        <!-- 分类紧凑排列为一行，按可用宽度分配按钮空间。 -->
+        <com.example.android.notepad.CategoryFlowLayout
+            android:id="@+id/category_filters"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="24dp"
-            android:text="@string/notes_loading"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp" />
-    </com.example.android.notepad.RoundedListLayout>
-</LinearLayout>
+            android:layout_height="wrap_content"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="4dp" />
+
+        <!-- 缩小切换图标及底板，让更多空间留给笔记。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="right|center_vertical"
+            android:orientation="horizontal">
+            <ImageButton
+                android:id="@+id/view_mode_list"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="9dp"
+                android:background="@drawable/view_mode_background"
+                android:src="@drawable/view_list"
+                android:contentDescription="@string/view_mode_list" />
+            <ImageButton
+                android:id="@+id/view_mode_cards"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginLeft="4dp"
+                android:padding="9dp"
+                android:background="@drawable/view_mode_background"
+                android:src="@drawable/view_cards"
+                android:contentDescription="@string/view_mode_cards" />
+        </LinearLayout>
+
+        <com.example.android.notepad.RoundedListLayout
+            android:id="@+id/notes_surface"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/notes_list_background">
+
+            <!-- 保留系统 ID，继续由 ListActivity 管理列表和空状态。 -->
+            <ListView
+                android:id="@android:id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:divider="@color/divider"
+                android:dividerHeight="1dp"
+                android:paddingBottom="96dp"
+                android:clipToPadding="false" />
+
+            <!-- 卡片模式使用原生 GridView，按需创建与复用可见条目。 -->
+            <GridView
+                android:id="@+id/notes_grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingBottom="96dp"
+                android:clipToPadding="false"
+                android:numColumns="2"
+                android:stretchMode="columnWidth"
+                android:horizontalSpacing="12dp"
+                android:verticalSpacing="12dp"
+                android:listSelector="@android:color/transparent"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@android:id/empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:padding="24dp"
+                android:text="@string/notes_loading"
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
+        </com.example.android.notepad.RoundedListLayout>
+    </LinearLayout>
+
+    <!-- 放在滚动控件外，保持在页面右下角，不随笔记滚动。 -->
+    <com.example.android.notepad.FloatingAddButton
+        android:id="@+id/floating_add"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="24dp"
+        android:layout_marginBottom="48dp"
+        android:contentDescription="@string/menu_add"
+        android:clickable="true"
+        android:focusable="true" />
+</FrameLayout>

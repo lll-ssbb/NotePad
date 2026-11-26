@@ -21,3 +21,11 @@ android {
         }
     }
 }
+
+// 旧版示例使用系统自带测试框架；新 SDK 将其拆为可选库，仅为测试添加编译路径。
+dependencies {
+    androidTestCompileOnly files(
+            "${android.sdkDirectory}/platforms/android-${android.compileSdkVersion.replace('android-', '')}/optional/android.test.base.jar",
+            "${android.sdkDirectory}/platforms/android-${android.compileSdkVersion.replace('android-', '')}/optional/android.test.mock.jar",
+            "${android.sdkDirectory}/platforms/android-${android.compileSdkVersion.replace('android-', '')}/optional/android.test.runner.jar")
+}
