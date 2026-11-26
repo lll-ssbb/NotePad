@@ -143,6 +143,9 @@ public class TitleEditor extends Activity {
             // In the values map, sets the title to the current contents of the edit box.
             values.put(NotePad.Notes.COLUMN_NAME_TITLE, mText.getText().toString());
 
+            // 单独保存标题时同步更新时间，使列表时间与排序保持一致。
+            values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, System.currentTimeMillis());
+
             /*
              * Updates the provider with the note's new title.
              *

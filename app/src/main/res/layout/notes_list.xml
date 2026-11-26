@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/page_background"
+    android:focusableInTouchMode="true">
+
+    <SearchView
+        android:id="@+id/search_notes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="52dp"
+        android:layout_margin="16dp"
+        android:background="@drawable/search_background"
+        android:queryBackground="@android:color/transparent"
+        android:submitBackground="@android:color/transparent"
+        android:iconifiedByDefault="false"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:queryHint="@string/search_notes_hint" />
+
+    <!-- 分类按实际宽度自动换行，所有入口始终完整可见。 -->
+    <com.example.android.notepad.CategoryFlowLayout
+        android:id="@+id/category_filters"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16dp" />
+
+    <com.example.android.notepad.RoundedListLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginLeft="16dp"
+        android:layout_marginRight="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/notes_list_background">
+
+        <!-- 保留系统 ID，继续由 ListActivity 管理列表和空状态。 -->
+        <ListView
+            android:id="@android:id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:divider="@color/divider"
+            android:dividerHeight="1dp"
+            android:clipToPadding="false" />
+
+        <TextView
+            android:id="@android:id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="@string/notes_loading"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp" />
+    </com.example.android.notepad.RoundedListLayout>
+</LinearLayout>

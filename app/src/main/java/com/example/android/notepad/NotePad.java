@@ -150,5 +150,8 @@ public final class NotePad {
          * <P>Type: INTEGER (long from System.curentTimeMillis())</P>
          */
         public static final String COLUMN_NAME_MODIFICATION_DATE = "modified";
+
+        /** 分类编号：0 未分类、1 学习、2 工作、3 生活。 */
+        public static final String COLUMN_NAME_CATEGORY = "category";
     }
 }

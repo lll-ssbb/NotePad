@@ -28,17 +28,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.database.Cursor;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.AttributeSet;
 import android.util.Log;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.widget.EditText;
+import android.widget.Spinner;
 
 /**
  * This Activity handles "editing" a note, where editing is responding to
@@ -62,11 +59,16 @@ public class NoteEditor extends Activity {
         new String[] {
             NotePad.Notes._ID,
             NotePad.Notes.COLUMN_NAME_TITLE,
-            NotePad.Notes.COLUMN_NAME_NOTE
+            NotePad.Notes.COLUMN_NAME_NOTE,
+            NotePad.Notes.COLUMN_NAME_CATEGORY
     };
 
     // A label for the saved state of the activity
     private static final String ORIGINAL_CONTENT = "origContent";
+    private static final String ORIGINAL_TITLE = "origTitle";
+    private static final String ORIGINAL_CATEGORY = "origCategory";
+    private static final String SAVED_NOTE_URI = "noteUri";
+    private static final String SAVED_NOTE_STATE = "noteState";
 
     // This Activity can be started by more than one action. Each action is represented
     // as a "state" constant
@@ -78,60 +80,11 @@ public class NoteEditor extends Activity {
     private Uri mUri;
     private Cursor mCursor;
     private EditText mText;
+    private EditText mTitle;
     private String mOriginalContent;
-
-    /**
-     * Defines a custom EditText View that draws lines between each line of text that is displayed.
-     */
-    public static class LinedEditText extends EditText {
-        private Rect mRect;
-        private Paint mPaint;
-
-        // This constructor is used by LayoutInflater
-        public LinedEditText(Context context, AttributeSet attrs) {
-            super(context, attrs);
-
-            // Creates a Rect and a Paint object, and sets the style and color of the Paint object.
-            mRect = new Rect();
-            mPaint = new Paint();
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setColor(0x800000FF);
-        }
-
-        /**
-         * This is called to draw the LinedEditText object
-         * @param canvas The canvas on which the background is drawn.
-         */
-        @Override
-        protected void onDraw(Canvas canvas) {
-
-            // Gets the number of lines of text in the View.
-            int count = getLineCount();
-
-            // Gets the global Rect and Paint objects
-            Rect r = mRect;
-            Paint paint = mPaint;
-
-            /*
-             * Draws one line in the rectangle for every line of text in the EditText
-             */
-            for (int i = 0; i < count; i++) {
-
-                // Gets the baseline coordinates for the current line of text
-                int baseline = getLineBounds(i, r);
-
-                /*
-                 * Draws a line in the background from the left of the rectangle to the right,
-                 * at a vertical position one dip below the baseline, using the "paint" object
-                 * for details.
-                 */
-                canvas.drawLine(r.left, baseline + 1, r.right, baseline + 1, paint);
-            }
-
-            // Finishes up by calling the parent method
-            super.onDraw(canvas);
-        }
-    }
+    private String mOriginalTitle;
+    private Spinner mCategory;
+    private int mOriginalCategory = -1;
 
     /**
      * This method is called by Android when the Activity is first started. From the incoming
@@ -155,7 +108,11 @@ public class NoteEditor extends Activity {
         final String action = intent.getAction();
 
         // For an edit action:
-        if (Intent.ACTION_EDIT.equals(action)) {
+        if (savedInstanceState != null && savedInstanceState.containsKey(SAVED_NOTE_URI)) {
+            // 旋转或重建页面时继续编辑同一条笔记，避免重复插入空记录。
+            mUri = Uri.parse(savedInstanceState.getString(SAVED_NOTE_URI));
+            mState = savedInstanceState.getInt(SAVED_NOTE_STATE);
+        } else if (Intent.ACTION_EDIT.equals(action)) {
 
             // Sets the Activity state to EDIT, and gets the URI for the data to be edited.
             mState = STATE_EDIT;
@@ -168,7 +125,10 @@ public class NoteEditor extends Activity {
             // Sets the Activity state to INSERT, gets the general note URI, and inserts an
             // empty record in the provider
             mState = STATE_INSERT;
-            mUri = getContentResolver().insert(intent.getData(), null);
+            ContentValues initialValues = new ContentValues();
+            initialValues.put(NotePad.Notes.COLUMN_NAME_CATEGORY,
+                    NoteCategories.normalize(intent.getIntExtra(NoteCategories.EXTRA_CATEGORY, 0)));
+            mUri = getContentResolver().insert(intent.getData(), initialValues);
 
             /*
              * If the attempt to insert the new note fails, shuts down this Activity. The
@@ -217,7 +177,7 @@ public class NoteEditor extends Activity {
 
         // For a paste, initializes the data from clipboard.
         // (Must be done after mCursor is initialized.)
-        if (Intent.ACTION_PASTE.equals(action)) {
+        if (savedInstanceState == null && Intent.ACTION_PASTE.equals(action)) {
             // Does the paste
             performPaste();
             // Switches the state to EDIT so the title can be modified.
@@ -226,9 +186,15 @@ public class NoteEditor extends Activity {
 
         // Sets the layout for this Activity. See res/layout/note_editor.xml
         setContentView(R.layout.note_editor);
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+        }
 
         // Gets a handle to the EditText in the the layout.
         mText = (EditText) findViewById(R.id.note);
+        mTitle = (EditText) findViewById(R.id.note_title);
+        mCategory = (Spinner) findViewById(R.id.note_category);
+        mCategory.setAdapter(NoteCategories.spinnerAdapter(this));
 
         /*
          * If this Activity had stopped previously, its state was written the ORIGINAL_CONTENT
@@ -236,6 +202,8 @@ public class NoteEditor extends Activity {
          */
         if (savedInstanceState != null) {
             mOriginalContent = savedInstanceState.getString(ORIGINAL_CONTENT);
+            mOriginalTitle = savedInstanceState.getString(ORIGINAL_TITLE);
+            mOriginalCategory = savedInstanceState.getInt(ORIGINAL_CATEGORY, -1);
         }
     }
 
@@ -250,6 +218,7 @@ public class NoteEditor extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AppearanceSettings.apply(this);
 
         /*
          * mCursor is initialized, since onCreate() always precedes onResume for any running
@@ -264,7 +233,27 @@ public class NoteEditor extends Activity {
              * created, its internal index is pointing to a "place" immediately before the first
              * record.
              */
-            mCursor.moveToFirst();
+            if (!mCursor.moveToFirst()) {
+                // 记录已不存在时关闭页面，避免读取空游标或再次保存。
+                mCursor.close();
+                mCursor = null;
+                finish();
+                return;
+            }
+
+            String savedTitle = mCursor.getString(
+                    mCursor.getColumnIndexOrThrow(NotePad.Notes.COLUMN_NAME_TITLE));
+            int savedCategory = NoteCategories.normalize(mCursor.getInt(
+                    mCursor.getColumnIndexOrThrow(NotePad.Notes.COLUMN_NAME_CATEGORY)));
+            mCategory.setSelection(savedCategory);
+            if (mOriginalCategory == -1) {
+                mOriginalCategory = savedCategory;
+            }
+            // 新建页显示空标题提示，已有笔记则保留原来的标题。
+            mTitle.setTextKeepState(mState == STATE_INSERT ? "" : savedTitle);
+            if (mOriginalTitle == null) {
+                mOriginalTitle = savedTitle;
+            }
 
             // Modifies the window title for the Activity according to the current Activity state.
             if (mState == STATE_EDIT) {
@@ -304,6 +293,7 @@ public class NoteEditor extends Activity {
         } else {
             setTitle(getText(R.string.error_title));
             mText.setText(getText(R.string.error_message));
+            mTitle.setEnabled(false);
         }
     }
 
@@ -320,6 +310,13 @@ public class NoteEditor extends Activity {
         // Save away the original text, so we still have it if the activity
         // needs to be killed while paused.
         outState.putString(ORIGINAL_CONTENT, mOriginalContent);
+        outState.putString(ORIGINAL_TITLE, mOriginalTitle);
+        outState.putInt(ORIGINAL_CATEGORY, mOriginalCategory);
+        if (mUri != null) {
+            outState.putString(SAVED_NOTE_URI, mUri.toString());
+            outState.putInt(SAVED_NOTE_STATE, mState);
+        }
+        super.onSaveInstanceState(outState);
     }
 
     /**
@@ -348,7 +345,7 @@ public class NoteEditor extends Activity {
 
             // Get the current note text.
             String text = mText.getText().toString();
-            int length = text.length();
+            String title = mTitle.getText().toString().trim();
 
             /*
              * If the Activity is in the midst of finishing and there is no text in the current
@@ -356,7 +353,8 @@ public class NoteEditor extends Activity {
              * even if the note was being edited, the assumption being that the user wanted to
              * "clear out" (delete) the note.
              */
-            if (isFinishing() && (length == 0)) {
+            // 标题和正文都为空才删除；允许保存只有标题或只有正文的笔记。
+            if (isFinishing() && text.isEmpty() && title.isEmpty()) {
                 setResult(RESULT_CANCELED);
                 deleteNote();
 
@@ -368,9 +366,9 @@ public class NoteEditor extends Activity {
                  */
             } else if (mState == STATE_EDIT) {
                 // Creates a map to contain the new values for the columns
-                updateNote(text, null);
+                updateNote(text, title);
             } else if (mState == STATE_INSERT) {
-                updateNote(text, text);
+                updateNote(text, title);
                 mState = STATE_EDIT;
           }
         }
@@ -410,11 +408,24 @@ public class NoteEditor extends Activity {
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
+        if (mCursor == null || mCursor.isClosed() || mCursor.getCount() == 0) {
+            return super.onPrepareOptionsMenu(menu);
+        }
         // Check if note has changed and enable/disable the revert option
         int colNoteIndex = mCursor.getColumnIndex(NotePad.Notes.COLUMN_NAME_NOTE);
         String savedNote = mCursor.getString(colNoteIndex);
         String currentNote = mText.getText().toString();
-        if (savedNote.equals(currentNote)) {
+        String savedTitle = mCursor.getString(
+                mCursor.getColumnIndexOrThrow(NotePad.Notes.COLUMN_NAME_TITLE));
+        String currentTitle = mTitle.getText().toString().trim();
+        if (currentTitle.isEmpty()) {
+            currentTitle = getString(R.string.note_untitled);
+        }
+        // 标题或正文任意一项发生变化，都可以撤销。
+        int savedCategory = NoteCategories.normalize(mCursor.getInt(
+                mCursor.getColumnIndexOrThrow(NotePad.Notes.COLUMN_NAME_CATEGORY)));
+        if (savedNote.equals(currentNote) && savedTitle.equals(currentTitle)
+                && savedCategory == mCategory.getSelectedItemPosition()) {
             menu.findItem(R.id.menu_revert).setVisible(false);
         } else {
             menu.findItem(R.id.menu_revert).setVisible(true);
@@ -433,15 +444,27 @@ public class NoteEditor extends Activity {
      */
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            // 返回列表时沿用 onPause 的保存逻辑。
+            finish();
+            return true;
+        }
+        if (item.getItemId() == R.id.menu_palette) {
+            AppearanceSettings.showPicker(this);
+            return true;
+        }
         // Handle all of the possible menu actions.
         int id = item.getItemId();
         if(id== R.id.menu_save) {
             String text = mText.getText().toString();
-            updateNote(text, null);
+            updateNote(text, mTitle.getText().toString());
             finish();
         } else if (id == R.id.menu_delete) {
-            deleteNote();
-            finish();
+            AppearanceSettings.confirmDelete(this, () -> {
+                deleteNote();
+                finish();
+            });
+            return true;
         } else if (id == R.id.menu_revert) {
             cancelNote();
         }
@@ -526,33 +549,15 @@ public class NoteEditor extends Activity {
         ContentValues values = new ContentValues();
         values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, System.currentTimeMillis());
 
-        // If the action is to insert a new note, this creates an initial title for it.
-        if (mState == STATE_INSERT) {
-
-            // If no title was provided as an argument, create one from the note text.
-            if (title == null) {
-  
-                // Get the note's length
-                int length = text.length();
-
-                // Sets the title by getting a substring of the text that is 31 characters long
-                // or the number of characters in the note plus one, whichever is smaller.
-                title = text.substring(0, Math.min(30, length));
-  
-                // If the resulting length is more than 30 characters, chops off any
-                // trailing spaces
-                if (length > 30) {
-                    int lastSpace = title.lastIndexOf(' ');
-                    if (lastSpace > 0) {
-                        title = title.substring(0, lastSpace);
-                    }
-                }
-            }
-            // In the values map, sets the value of the title
-            values.put(NotePad.Notes.COLUMN_NAME_TITLE, title);
-        } else if (title != null) {
-            // In the values map, sets the value of the title
-            values.put(NotePad.Notes.COLUMN_NAME_TITLE, title);
+        // 标题和正文分别保存；未输入标题或粘贴纯文本时使用统一的默认标题。
+        String noteTitle = title == null ? "" : title.trim();
+        if (noteTitle.isEmpty()) {
+            noteTitle = getString(R.string.note_untitled);
+        }
+        values.put(NotePad.Notes.COLUMN_NAME_TITLE, noteTitle);
+        // 粘贴初始化发生在控件创建前；正常保存时将当前分类与正文一起写入。
+        if (mCategory != null) {
+            values.put(NotePad.Notes.COLUMN_NAME_CATEGORY, mCategory.getSelectedItemPosition());
         }
 
         // This puts the desired notes text into the map.
@@ -591,6 +596,9 @@ public class NoteEditor extends Activity {
                 mCursor = null;
                 ContentValues values = new ContentValues();
                 values.put(NotePad.Notes.COLUMN_NAME_NOTE, mOriginalContent);
+                // 撤销时同时恢复标题，避免仅撤销正文而保留已保存的新标题。
+                values.put(NotePad.Notes.COLUMN_NAME_TITLE, mOriginalTitle);
+                values.put(NotePad.Notes.COLUMN_NAME_CATEGORY, NoteCategories.normalize(mOriginalCategory));
                 getContentResolver().update(mUri, values, null, null);
             } else if (mState == STATE_INSERT) {
                 // We inserted an empty note, make sure to delete it

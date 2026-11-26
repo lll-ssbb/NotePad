@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="NotePadTheme" parent="android:style/Theme.Material.Light">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorPrimary">@color/surface</item>
+        <item name="android:colorPrimaryDark">@color/accent_dark</item>
+        <item name="android:statusBarColor">@color/accent_dark</item>
+        <item name="android:navigationBarColor">@color/text_primary</item>
+        <item name="android:windowBackground">@color/page_background</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:actionBarStyle">@style/NotePadActionBar</item>
+        <item name="android:actionMenuTextColor">@color/accent</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="NotePadActionBar" parent="android:style/Widget.Material.Light.ActionBar.Solid">
+        <item name="android:background">@color/surface</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="NotePadDialogTheme" parent="android:style/Theme.Material.Light.Dialog">
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>

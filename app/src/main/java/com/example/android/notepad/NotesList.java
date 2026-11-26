@@ -19,25 +19,37 @@ package com.example.android.notepad;
 import com.example.android.notepad.NotePad;
 
 import android.app.ListActivity;
+import android.app.LoaderManager;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentUris;
 import android.content.Context;
+import android.content.CursorLoader;
 import android.content.Intent;
+import android.content.Loader;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
 import android.util.Log;
 import android.view.ContextMenu;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AdapterView;
 import android.widget.ListView;
 import android.widget.SimpleCursorAdapter;
+import android.widget.SearchView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 
 
 /**
@@ -45,26 +57,44 @@ import android.widget.SimpleCursorAdapter;
  * provided in the incoming Intent if there is one, otherwise it defaults to displaying the
  * contents of the {@link NotePadProvider}.
  *
- * NOTE: Notice that the provider operations in this Activity are taking place on the UI thread.
- * This is not a good practice. It is only done here to make the code more readable. A real
- * application should use the {@link android.content.AsyncQueryHandler} or
- * {@link android.os.AsyncTask} object to perform operations asynchronously on a separate thread.
+ * 列表查询使用 CursorLoader 在后台执行；原有删除等写操作仍在界面线程执行。
  */
-public class NotesList extends ListActivity {
+public class NotesList extends ListActivity implements LoaderManager.LoaderCallbacks<Cursor> {
 
     // For logging and debugging
     private static final String TAG = "NotesList";
 
     /**
-     * The columns needed by the cursor adapter
+     * 列表所需字段；保留标题的列索引，避免影响原有菜单逻辑。
      */
     private static final String[] PROJECTION = new String[] {
             NotePad.Notes._ID, // 0
             NotePad.Notes.COLUMN_NAME_TITLE, // 1
+            NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, // 2：最后保存时间（毫秒）
+            NotePad.Notes.COLUMN_NAME_CATEGORY, // 3：分类编号
     };
 
     /** The index of the title column */
     private static final int COLUMN_INDEX_TITLE = 1;
+
+    private static final int NOTES_LOADER_ID = 0;
+    private static final long SEARCH_DELAY_MILLIS = 250;
+    private static final String STATE_SEARCH_QUERY = "search_query";
+    private static final String STATE_CATEGORY_FILTER = "category_filter";
+
+    private SimpleCursorAdapter mAdapter;
+    private TextView mEmptyView;
+    private String mSearchQuery = "";
+    private int mCategoryFilter = NoteCategories.ALL;
+
+    // 合并连续输入事件，避免用户每输入一个字符就立即查询数据库。
+    private final Handler mSearchHandler = new Handler();
+    private final Runnable mSearchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            getLoaderManager().restartLoader(NOTES_LOADER_ID, null, NotesList.this);
+        }
+    };
 
     /**
      * onCreate is called when Android starts this Activity from scratch.
@@ -72,6 +102,13 @@ public class NotesList extends ListActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setContentView(R.layout.notes_list);
+        mEmptyView = (TextView) findViewById(android.R.id.empty);
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_SEARCH_QUERY)) {
+            mSearchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY);
+            mCategoryFilter = savedInstanceState.getInt(STATE_CATEGORY_FILTER, NoteCategories.ALL);
+        }
+        updateCategoryFilters();
 
         // The user does not need to hold down the key to use menu shortcuts.
         setDefaultKeyMode(DEFAULT_KEYS_SHORTCUT);
@@ -96,19 +133,6 @@ public class NotesList extends ListActivity {
          */
         getListView().setOnCreateContextMenuListener(this);
 
-        /* Performs a managed query. The Activity handles closing and requerying the cursor
-         * when needed.
-         *
-         * Please see the introductory note about performing provider operations on the UI thread.
-         */
-        Cursor cursor = managedQuery(
-            getIntent().getData(),            // Use the default content URI for the provider.
-            PROJECTION,                       // Return the note ID and title for each note.
-            null,                             // No where clause, return all records.
-            null,                             // No where clause, therefore no where column values.
-            NotePad.Notes.DEFAULT_SORT_ORDER  // Use the default sort order.
-        );
-
         /*
          * The following two arrays create a "map" between columns in the cursor and view IDs
          * for items in the ListView. Each element in the dataColumns array represents
@@ -117,25 +141,163 @@ public class NotesList extends ListActivity {
          * value will appear in the ListView.
          */
 
-        // The names of the cursor columns to display in the view, initialized to the title column
-        String[] dataColumns = { NotePad.Notes.COLUMN_NAME_TITLE } ;
+        // 两个数组按位置对应，将标题、时间和分类绑定到各自控件。
+        String[] dataColumns = {
+                NotePad.Notes.COLUMN_NAME_TITLE,
+                NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
+                NotePad.Notes.COLUMN_NAME_CATEGORY
+        };
+        int[] viewIDs = {
+                android.R.id.text1,
+                R.id.note_time,
+                R.id.note_category_label
+        };
 
-        // The view IDs that will display the cursor columns, initialized to the TextView in
-        // noteslist_item.xml
-        int[] viewIDs = { android.R.id.text1 };
+        SimpleCursorAdapter adapter = new SimpleCursorAdapter(
+                this, R.layout.noteslist_item, null, dataColumns, viewIDs, 0);
+        mAdapter = adapter;
 
-        // Creates the backing adapter for the ListView.
-        SimpleCursorAdapter adapter
-            = new SimpleCursorAdapter(
-                      this,                             // The Context for the ListView
-                      R.layout.noteslist_item,          // Points to the XML for a list item
-                      cursor,                           // The cursor to get items from
-                      dataColumns,
-                      viewIDs
-              );
+        // 复用格式化器，并明确使用中国标准时间，避免模拟器默认时区为 UTC。
+        final SimpleDateFormat timeFormat =
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
+        timeFormat.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        adapter.setViewBinder(new SimpleCursorAdapter.ViewBinder() {
+            @Override
+            public boolean setViewValue(View view, Cursor cursor, int columnIndex) {
+                if (view.getId() == android.R.id.text1) {
+                    String title = cursor.getString(columnIndex);
+                    ((TextView) view).setText(title == null || title.trim().isEmpty()
+                            || "<Untitled>".equals(title) ? getString(R.string.note_untitled) : title);
+                    return true;
+                }
+                if (view.getId() == R.id.note_category_label) {
+                    NoteCategories.bind((TextView) view,
+                            NoteCategories.normalize(cursor.getInt(columnIndex)));
+                    return true;
+                }
+                // 未单独处理的控件继续使用适配器的默认绑定。
+                if (view.getId() != R.id.note_time) {
+                    return false;
+                }
+
+                TextView timeView = (TextView) view;
+                if (cursor.isNull(columnIndex)) {
+                    // 条目会被复用，空值时也必须清除上一条笔记留下的时间。
+                    timeView.setText("");
+                } else {
+                    long timestamp = cursor.getLong(columnIndex);
+                    String formattedTime = timeFormat.format(new Date(timestamp));
+                    timeView.setText(getString(R.string.note_updated_at, formattedTime));
+                }
+
+                // 返回 true，避免适配器将格式化结果覆盖为原始毫秒值。
+                return true;
+            }
+        });
 
         // Sets the ListView's adapter to be the cursor adapter that was just created.
         setListAdapter(adapter);
+
+        SearchView searchView = (SearchView) findViewById(R.id.search_notes);
+        // 先恢复文本再注册监听，避免旋转屏幕时触发多余查询。
+        searchView.setQuery(mSearchQuery, false);
+        searchView.clearFocus();
+        searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+            @Override
+            public boolean onQueryTextSubmit(String query) {
+                mSearchQuery = query.trim();
+                mSearchHandler.removeCallbacks(mSearchRunnable);
+                mSearchRunnable.run();
+                searchView.clearFocus();
+                return true;
+            }
+
+            @Override
+            public boolean onQueryTextChange(String newText) {
+                mSearchQuery = newText.trim();
+                mSearchHandler.removeCallbacks(mSearchRunnable);
+                mSearchHandler.postDelayed(mSearchRunnable, SEARCH_DELAY_MILLIS);
+                return true;
+            }
+        });
+        // 重新按恢复后的关键词加载，避免旋转时复用到输入防抖前的旧查询。
+        getLoaderManager().restartLoader(NOTES_LOADER_ID, null, this);
+    }
+
+    /**
+     * 根据关键词创建后台查询，标题或正文任意一项包含关键词即可匹配。
+     */
+    @Override
+    public Loader<Cursor> onCreateLoader(int id, Bundle args) {
+        mEmptyView.setText(R.string.notes_loading);
+        String selection = null;
+        String[] selectionArgs = null;
+        if (!mSearchQuery.isEmpty()) {
+            // 参数绑定避免将用户输入拼接进 SQL；转义通配符以按原文字面查询。
+            String escapedQuery = mSearchQuery.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            String pattern = "%" + escapedQuery + "%";
+            selection = "(" + NotePad.Notes.COLUMN_NAME_TITLE + " LIKE ? ESCAPE '\\' OR "
+                    + NotePad.Notes.COLUMN_NAME_NOTE + " LIKE ? ESCAPE '\\')";
+            selectionArgs = new String[] { pattern, pattern };
+        }
+
+        if (mCategoryFilter != NoteCategories.ALL) {
+            // 分类条件与已加括号的标题/正文条件使用 AND 组合，避免 OR 越过分类。
+            String categorySelection = NotePad.Notes.COLUMN_NAME_CATEGORY + " = ?";
+            if (selection == null) {
+                selection = categorySelection;
+                selectionArgs = new String[] { String.valueOf(mCategoryFilter) };
+            } else {
+                selection += " AND " + categorySelection;
+                selectionArgs = new String[] {
+                        selectionArgs[0], selectionArgs[1], String.valueOf(mCategoryFilter)
+                };
+            }
+        }
+
+        // 正文只参与数据库筛选，不加载到列表中，减少数据传输与内存占用。
+        return new CursorLoader(this, getIntent().getData(), PROJECTION,
+                selection, selectionArgs, NotePad.Notes.DEFAULT_SORT_ORDER);
+    }
+
+    @Override
+    public void onLoadFinished(Loader<Cursor> loader, Cursor data) {
+        mEmptyView.setText(mSearchQuery.isEmpty() && mCategoryFilter == NoteCategories.ALL
+                ? R.string.notes_empty : R.string.notes_search_empty);
+        // CursorLoader 管理游标的关闭；这里仅交换游标，不能手动关闭旧游标。
+        mAdapter.swapCursor(data);
+    }
+
+    @Override
+    public void onLoaderReset(Loader<Cursor> loader) {
+        mAdapter.swapCursor(null);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString(STATE_SEARCH_QUERY, mSearchQuery);
+        outState.putInt(STATE_CATEGORY_FILTER, mCategoryFilter);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 防止界面销毁后，尚未执行的输入回调继续访问 Activity。
+        mSearchHandler.removeCallbacks(mSearchRunnable);
+        super.onDestroy();
+    }
+
+    /** 点击分类立即筛选；清空搜索框只清空关键词，不清空当前分类。 */
+    private void updateCategoryFilters() {
+        ViewGroup filters = (ViewGroup) findViewById(R.id.category_filters);
+        NoteCategories.populateFilters(filters, mCategoryFilter, category -> {
+            mCategoryFilter = category;
+            updateCategoryFilters();
+            mSearchHandler.removeCallbacks(mSearchRunnable);
+            mSearchRunnable.run();
+        });
     }
 
     /**
@@ -262,14 +424,26 @@ public class NotesList extends ListActivity {
      * the parent method.
      */
     @Override
+    protected void onResume() {
+        super.onResume();
+        AppearanceSettings.apply(this);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.menu_palette) {
+            AppearanceSettings.showPicker(this);
+            return true;
+        }
         if (item.getItemId() == R.id.menu_add) {
             /*
              * Launches a new Activity using an Intent. The intent filter for the Activity
              * has to have action ACTION_INSERT. No category is set, so DEFAULT is assumed.
              * In effect, this starts the NoteEditor Activity in NotePad.
              */
-            startActivity(new Intent(Intent.ACTION_INSERT, getIntent().getData()));
+            // 在指定分类中新建时默认使用该分类；“全部”视图默认未分类。
+            startActivity(new Intent(Intent.ACTION_INSERT, getIntent().getData())
+                    .putExtra(NoteCategories.EXTRA_CATEGORY, NoteCategories.normalize(mCategoryFilter)));
             return true;
         } else if (item.getItemId() == R.id.menu_paste) {
             /*
@@ -414,12 +588,8 @@ public class NotesList extends ListActivity {
             // Deletes the note from the provider by passing in a URI in note ID format.
             // Please see the introductory note about performing provider operations on the
             // UI thread.
-            getContentResolver().delete(
-                    noteUri,  // The URI of the provider
-                    null,     // No where clause is needed, since only a single note ID is being
-                    // passed in.
-                    null      // No where clause is used, so no where arguments are needed.
-            );
+            AppearanceSettings.confirmDelete(this,
+                    () -> getContentResolver().delete(noteUri, null, null));
 
             // Returns to the caller and skips further processing.
             return true;
