@@ -18,6 +18,12 @@
             android:singleLine="true" android:imeOptions="actionNext" android:nextFocusForward="@+id/note"
             android:textColor="@color/text_primary" android:textColorHint="@color/text_secondary"
             android:textSize="26sp" android:textStyle="bold" />
+        <!-- 时间固定为中国时区；字数随正文输入更新，不把图片占位符计入文字。 -->
+        <TextView android:id="@+id/note_statistics" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginLeft="18dp"
+            android:layout_marginRight="18dp" android:layout_marginTop="4dp"
+            android:layout_marginBottom="6dp" android:textSize="12sp"
+            android:textColor="@color/text_secondary" android:importantForAccessibility="yes" />
         <View android:layout_width="match_parent" android:layout_height="1dp"
             android:layout_marginLeft="18dp" android:layout_marginRight="18dp"
             android:layout_marginTop="8dp" android:background="@color/divider" />

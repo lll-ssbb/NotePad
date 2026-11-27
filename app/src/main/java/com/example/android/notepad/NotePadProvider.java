@@ -63,7 +63,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     /**
      * The database version
      */
-    private static final int DATABASE_VERSION = 4;
+    private static final int DATABASE_VERSION = 5;
 
     /**
      * A projection map used to select columns from the database
@@ -98,6 +98,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
     // The incoming URI matches the Live Folder URI pattern
     private static final int LIVE_FOLDER_NOTES = 3;
+    private static final int TRASH = 4;
 
     /**
      * A UriMatcher instance
@@ -121,6 +122,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
         // Add a pattern that routes URIs terminated with "notes" to a NOTES operation
         sUriMatcher.addURI(NotePad.AUTHORITY, "notes", NOTES);
+        sUriMatcher.addURI(NotePad.AUTHORITY, "trash", TRASH);
 
         // Add a pattern that routes URIs terminated with "notes" plus an integer
         // to a note ID operation
@@ -137,6 +139,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Creates a new projection map instance. The map returns a column name
         // given a string. The two are usually equal.
         sNotesProjectionMap = new HashMap<String, String>();
+        sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_DELETED_AT,
+                NotePad.Notes.COLUMN_NAME_DELETED_AT);
         sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_RICH_TEXT,
                 NotePad.Notes.COLUMN_NAME_RICH_TEXT);
         // 卡片只读取有限摘要，不将整篇正文放入游标窗口。
@@ -205,7 +209,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                    + NotePad.Notes.COLUMN_NAME_CREATE_DATE + " INTEGER,"
                    + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER,"
                    + NotePad.Notes.COLUMN_NAME_CATEGORY + " INTEGER NOT NULL DEFAULT 0,"
-                   + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT ''"
+                   + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT '',"
+                   + NotePad.Notes.COLUMN_NAME_DELETED_AT + " INTEGER NOT NULL DEFAULT 0"
                    + ");");
        }
 
@@ -225,6 +230,11 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
            if (oldVersion < 4) {
                db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
                        + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT ''");
+           }
+           // 软删除只追加状态列，升级时所有旧笔记仍为正常状态，不清库。
+           if (oldVersion < 5) {
+               db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                       + NotePad.Notes.COLUMN_NAME_DELETED_AT + " INTEGER NOT NULL DEFAULT 0");
            }
        }
    }
@@ -270,6 +280,12 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
            // If the incoming URI is for notes, chooses the Notes projection
            case NOTES:
                qb.setProjectionMap(sNotesProjectionMap);
+               qb.appendWhere(NotePad.Notes.COLUMN_NAME_DELETED_AT + " = 0");
+               break;
+
+           case TRASH:
+               qb.setProjectionMap(sNotesProjectionMap);
+               qb.appendWhere(NotePad.Notes.COLUMN_NAME_DELETED_AT + " > 0");
                break;
 
            /* If the incoming URI is for a single note identified by its ID, chooses the
@@ -282,12 +298,14 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                    NotePad.Notes._ID +    // the name of the ID column
                    "=" +
                    // the position of the note ID itself in the incoming URI
-                   uri.getPathSegments().get(NotePad.Notes.NOTE_ID_PATH_POSITION));
+                   uri.getPathSegments().get(NotePad.Notes.NOTE_ID_PATH_POSITION)
+                           + " AND " + NotePad.Notes.COLUMN_NAME_DELETED_AT + " = 0");
                break;
 
            case LIVE_FOLDER_NOTES:
                // If the incoming URI is from a live folder, chooses the live folder projection.
                qb.setProjectionMap(sLiveFolderProjectionMap);
+               qb.appendWhere(NotePad.Notes.COLUMN_NAME_DELETED_AT + " = 0");
                break;
 
            default:
@@ -299,7 +317,9 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
        String orderBy;
        // If no sort order is specified, uses the default
        if (TextUtils.isEmpty(sortOrder)) {
-           orderBy = NotePad.Notes.DEFAULT_SORT_ORDER;
+           orderBy = sUriMatcher.match(uri) == TRASH
+                   ? NotePad.Notes.COLUMN_NAME_DELETED_AT + " DESC, _id DESC"
+                   : NotePad.Notes.DEFAULT_SORT_ORDER;
        } else {
            // otherwise, uses the incoming sort order
            orderBy = sortOrder;
@@ -347,6 +367,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
            // If the pattern is for notes or live folders, returns the general content type.
            case NOTES:
            case LIVE_FOLDER_NOTES:
+           case TRASH:
                return NotePad.Notes.CONTENT_TYPE;
 
            // If the pattern is for note IDs, returns the note ID content type.
@@ -565,7 +586,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
             Uri noteUri = ContentUris.withAppendedId(NotePad.Notes.CONTENT_ID_URI_BASE, rowId);
 
             // Notifies observers registered against this provider that the data changed.
-            getContext().getContentResolver().notifyChange(noteUri, null);
+            notifyNotesChanged(noteUri);
             return noteUri;
         }
 
@@ -646,7 +667,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
          * that the incoming URI changed. The object passes this along to the resolver framework,
          * and observers that have registered themselves for the provider are notified.
          */
-        getContext().getContentResolver().notifyChange(uri, null);
+        notifyNotesChanged(uri);
 
         // Returns the number of rows deleted.
         return count;
@@ -739,20 +760,22 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
          * that the incoming URI changed. The object passes this along to the resolver framework,
          * and observers that have registered themselves for the provider are notified.
          */
-        getContext().getContentResolver().notifyChange(uri, null);
+        notifyNotesChanged(uri);
 
         // Returns the number of rows updated.
         return count;
     }
 
-    /**
-     * A test package can call this to get a handle to the database underlying NotePadProvider,
-     * so it can insert test data into the database. The test case class is responsible for
-     * instantiating the provider in a test context; {@link android.test.ProviderTestCase2} does
-     * this during the call to setUp()
-     *
-     * @return a handle to the database helper object for the provider's data.
-     */
+    /** 正常列表和回收站同时刷新，恢复时不需要重启页面或手动下拉。 */
+    private void notifyNotesChanged(Uri uri) {
+        getContext().getContentResolver().notifyChange(uri, null);
+        if (!NotePad.Notes.CONTENT_URI.equals(uri)) {
+            getContext().getContentResolver().notifyChange(NotePad.Notes.CONTENT_URI, null);
+        }
+        getContext().getContentResolver().notifyChange(NotePad.Notes.TRASH_URI, null);
+    }
+
+    /** 测试使用独立的 Provider 上下文访问数据库辅助器。 */
     DatabaseHelper getOpenHelperForTest() {
         return mOpenHelper;
     }

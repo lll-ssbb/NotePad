@@ -171,16 +171,22 @@ public class RichNoteEditText extends EditText {
     /** 只切换选中部分，保留跨越选区的格式左右两段。 */
     private void toggleInline(String action, int start, int end) {
         Editable text = getText();
-        boolean covered = false;
+        // 多个相邻 Span 也可能共同覆盖选区；不能只检查某一个是否单独覆盖。
+        int coveredUntil = start;
         Object[] spans = text.getSpans(start, end, Object.class);
+        java.util.Arrays.sort(spans, (left, right) ->
+                text.getSpanStart(left) - text.getSpanStart(right));
+        for (Object span : spans) {
+            if (matches(span, action) && text.getSpanStart(span) <= coveredUntil) {
+                coveredUntil = Math.max(coveredUntil, text.getSpanEnd(span));
+            }
+        }
+        boolean covered = coveredUntil >= end;
         for (Object span : spans) {
             if (!matches(span, action)) {
                 continue;
             }
             int a = text.getSpanStart(span), b = text.getSpanEnd(span);
-            if (a <= start && b >= end) {
-                covered = true;
-            }
             text.removeSpan(span);
             if (a < start) {
                 text.setSpan(inlineSpan(action), a, start, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -387,6 +393,22 @@ public class RichNoteEditText extends EditText {
         mChanging = true;
         a = Math.max(0, Math.min(a, length()));
         b = Math.max(a, Math.min(b, length()));
+        // 替换旧链接的一部分时拆开旧范围，避免同一文字叠加两个不同地址。
+        if (a < b) {
+            for (URLSpan old : getText().getSpans(a, b, URLSpan.class)) {
+                int start = getText().getSpanStart(old);
+                int end = getText().getSpanEnd(old);
+                getText().removeSpan(old);
+                if (start < a) {
+                    getText().setSpan(new URLSpan(old.getURL()), start, a,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                if (end > b) {
+                    getText().setSpan(new URLSpan(old.getURL()), b, end,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+        }
         getText().replace(a, b, label);
         getText().setSpan(new URLSpan(url), a, a + label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setSelection(a + label.length());
@@ -437,14 +459,24 @@ public class RichNoteEditText extends EditText {
             mDownY = event.getY();
         }
         if (event.getActionMasked() == MotionEvent.ACTION_UP && getLayout() != null
+            && event.getEventTime() - event.getDownTime()
+                < android.view.ViewConfiguration.getLongPressTimeout()
             && Math.abs(event.getX() - mDownX) + Math.abs(event.getY() - mDownY)
         < NoteCategories.dp(getContext(), 10)) {
             int line = getLayout().getLineForVertical(Math.max(0,
                 (int) event.getY() + getScrollY() - getTotalPaddingTop()));
-            int offset = getLayout().getOffsetForHorizontal(line,
-                event.getX() + getScrollX() - getTotalPaddingLeft());
-            if (!hasSelection()) {
+            float x = event.getX() + getScrollX() - getTotalPaddingLeft();
+            float y = event.getY() + getScrollY() - getTotalPaddingTop();
+            int offset = getLayout().getOffsetForHorizontal(line, x);
+            // 最近字符位置可能落在链接边界；先排除正文行外的空白区域。
+            boolean insideText = y >= getLayout().getLineTop(line)
+                    && y < getLayout().getLineBottom(line)
+                    && x >= getLayout().getLineLeft(line) && x < getLayout().getLineRight(line);
+            if (!hasSelection() && insideText) {
                 for (URLSpan link : getText().getSpans(offset, offset, URLSpan.class)) {
+                    if (offset < getText().getSpanStart(link) || offset >= getText().getSpanEnd(link)) {
+                        continue;
+                    }
                     try {
                         getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link.getURL())));
                     }

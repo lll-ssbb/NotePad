@@ -1,12 +1,12 @@
 package com.example.android.notepad;
 import android.content.Context;
-import android.graphics.Typeface;
 import android.util.AttributeSet;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.Toast;
 /** 固定在编辑区域底部；窗口随输入法缩小时，工具栏自然位于键盘上方。 */
 public class EditorToolbar extends LinearLayout {
     /** 工具栏不直接读写笔记，通过回调交由编辑页统一分发动作。 */
@@ -15,6 +15,52 @@ public class EditorToolbar extends LinearLayout {
     }
     private OnAction mListener;
     private final HorizontalScrollView mFormats;
+    private android.animation.ValueAnimator mFormatAnimator;
+    private boolean mFormatsExpanded;
+
+    /** 从当前高度继续动画，快速反复点击时不会跳回起点或误隐藏新打开的工具栏。 */
+    private void setFormatsExpanded(boolean expanded) {
+        mFormatsExpanded = expanded;
+        if (mFormatAnimator != null) {
+            mFormatAnimator.cancel();
+        }
+        int from = mFormats.getVisibility() == GONE ? 0 : mFormats.getHeight();
+        int to = expanded ? NoteCategories.dp(getContext(), 56) : 0;
+        mFormats.setVisibility(VISIBLE);
+        mFormatAnimator = android.animation.ValueAnimator.ofInt(from, to);
+        mFormatAnimator.setDuration(180);
+        mFormatAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        mFormatAnimator.addUpdateListener(animation -> {
+            mFormats.getLayoutParams().height = (Integer) animation.getAnimatedValue();
+            mFormats.requestLayout();
+        });
+        mFormatAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!cancelled && !mFormatsExpanded) {
+                    mFormats.setVisibility(GONE);
+                }
+            }
+        });
+        mFormatAnimator.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mFormatAnimator != null) {
+            mFormatAnimator.cancel();
+        }
+        mFormats.getLayoutParams().height = NoteCategories.dp(getContext(), 56);
+        mFormats.setVisibility(mFormatsExpanded ? VISIBLE : GONE);
+        super.onDetachedFromWindow();
+    }
     public EditorToolbar(Context context, AttributeSet attrs) {
         super(context, attrs);
         setOrientation(VERTICAL);
@@ -56,8 +102,10 @@ public class EditorToolbar extends LinearLayout {
     }
     /** 常驻栏等宽分配；格式栏允许横向滚动，避免小屏幕将文字挤出屏幕。 */
     private void addButton(LinearLayout row, String label, String action, boolean weighted) {
-        TextView button = new TextView(getContext());
-        button.setText(label);
+        ImageButton button = new ImageButton(getContext());
+        EditorIconDrawable icon = new EditorIconDrawable(action);
+        button.setImageDrawable(icon);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         String description = label;
         switch (action) {
             case "formats":
@@ -79,35 +127,27 @@ public class EditorToolbar extends LinearLayout {
                 break;
         }
         button.setContentDescription(description);
-        button.setGravity(Gravity.CENTER);
-        button.setTextSize(14);
-        button.setTextColor(0xff334155);
-        int padding = NoteCategories.dp(getContext(), 12);
-        button.setPadding(padding, 0, padding, 0);
-        button.setMinWidth(NoteCategories.dp(getContext(), 48));
+        int padding = NoteCategories.dp(getContext(), 14);
+        button.setPadding(padding, padding, padding, padding);
         button.setFocusable(false); // 点击工具时保留正文光标和输入法。
         android.util.TypedValue background = new android.util.TypedValue();
         getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
         button.setBackgroundResource(background.resourceId);
-        if ("bold".equals(action)) {
-            button.setTypeface(null, Typeface.BOLD);
-        }
-        if ("italic".equals(action)) {
-            button.setTypeface(null, Typeface.ITALIC);
-        }
-        if ("underline".equals(action)) {
-            button.setPaintFlags(button.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-        }
-        if ("strike".equals(action)) {
-            button.setPaintFlags(button.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-        }
-        row.addView(button, new LayoutParams(weighted ? 0 : -2,
-            NoteCategories.dp(getContext(), 48), weighted ? 1 : 0));
+        row.addView(button, new LayoutParams(weighted ? 0 : NoteCategories.dp(getContext(), 52),
+            NoteCategories.dp(getContext(), 56), weighted ? 1 : 0));
+        // 图标保留完整读屏名称，长按可查看用途，不靠图形猜测功能。
+        final String hint = description;
+        button.setOnLongClickListener(view -> {
+            Toast.makeText(getContext(), hint, Toast.LENGTH_SHORT).show();
+            return true;
+        });
         button.setOnClickListener(view -> {
             if ("formats".equals(action)) {
-                boolean show = mFormats.getVisibility() != VISIBLE;
-                mFormats.setVisibility(show ? VISIBLE : GONE);
-                button.setText(show ? "收起" : "T");
+                boolean show = !mFormatsExpanded;
+                setFormatsExpanded(show);
+                icon.setExpanded(show);
+                button.setSelected(show);
+                button.setContentDescription(show ? "收起文字格式" : "展开文字格式");
             } else if (mListener != null) {
                 mListener.run(action);
             }

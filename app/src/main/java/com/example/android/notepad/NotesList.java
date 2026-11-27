@@ -24,7 +24,6 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.app.LoaderManager;
 import android.content.ClipboardManager;
-import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentUris;
 import android.content.Context;
@@ -36,14 +35,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.util.Log;
-import android.view.ContextMenu;
 import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AdapterView;
 import android.widget.ListView;
 import android.widget.GridView;
@@ -51,6 +48,11 @@ import android.widget.AbsListView;
 import android.widget.SimpleCursorAdapter;
 import android.widget.SearchView;
 import android.widget.TextView;
+import android.widget.CheckBox;
+import android.widget.Toast;
+import android.view.ActionMode;
+import android.app.AlertDialog;
+import android.os.AsyncTask;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -63,7 +65,7 @@ import java.util.TimeZone;
  * provided in the incoming Intent if there is one, otherwise it defaults to displaying the
  * contents of the {@link NotePadProvider}.
  *
- * 列表查询使用 CursorLoader 在后台执行；原有删除等写操作仍在界面线程执行。
+ * 列表查询使用 CursorLoader，批量回收与恢复也在后台执行。
  */
 public class NotesList extends ListActivity implements LoaderManager.LoaderCallbacks<Cursor> {
 
@@ -81,9 +83,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             "preview", // 4：仅截取有限正文用于卡片摘要
     };
 
-    /** The index of the title column */
-    private static final int COLUMN_INDEX_TITLE = 1;
-
     private static final int NOTES_LOADER_ID = 0;
     private static final long SEARCH_DELAY_MILLIS = 250;
     private static final String STATE_SEARCH_QUERY = "search_query";
@@ -93,6 +92,12 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private SimpleCursorAdapter mCardAdapter;
     private GridView mGridView;
     private boolean mCardsMode;
+    private ObjectAnimator mModeAnimator;
+    private boolean mInTrash;
+    private boolean mTrashBusy;
+    private ActionMode mSelectionMode;
+    private final java.util.HashSet<Long> mSelectedIds = new java.util.HashSet<>();
+    private static final String STATE_SELECTED_IDS = "selected_note_ids";
     private static final String VIEW_PREFERENCES = "note_display";
     private static final String KEY_CARDS_MODE = "cards_mode";
     private TextView mEmptyView;
@@ -141,6 +146,13 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.notes_list);
+        mInTrash = NotePad.Notes.TRASH_URI.equals(getIntent().getData());
+        if (mInTrash) {
+            setTitle(R.string.trash_title);
+            if (getActionBar() != null) {
+                getActionBar().setDisplayHomeAsUpEnabled(true);
+            }
+        }
         mEmptyView = (TextView) findViewById(android.R.id.empty);
         if (savedInstanceState != null && savedInstanceState.containsKey(STATE_SEARCH_QUERY)) {
             mSearchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY);
@@ -164,12 +176,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             intent.setData(NotePad.Notes.CONTENT_URI);
         }
 
-        /*
-         * Sets the callback for context menu activation for the ListView. The listener is set
-         * to be this Activity. The effect is that context menus are enabled for items in the
-         * ListView, and the context menu is handled by a method in NotesList.
-         */
-        getListView().setOnCreateContextMenuListener(this);
 
         /*
          * The following two arrays create a "map" between columns in the cursor and view IDs
@@ -191,15 +197,15 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                 R.id.note_category_label
         };
 
-        SimpleCursorAdapter adapter = new SimpleCursorAdapter(
-                this, R.layout.noteslist_item, null, dataColumns, viewIDs, 0);
+        SimpleCursorAdapter adapter = new SelectionAdapter(
+                R.layout.noteslist_item, dataColumns, viewIDs);
         mAdapter = adapter;
-        mCardAdapter = new SimpleCursorAdapter(this, R.layout.notesgrid_item, null,
+        mCardAdapter = new SelectionAdapter(R.layout.notesgrid_item,
                 new String[] { NotePad.Notes.COLUMN_NAME_TITLE,
                         NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
                         NotePad.Notes.COLUMN_NAME_CATEGORY, "preview" },
                 new int[] { android.R.id.text1, R.id.note_time,
-                        R.id.note_category_label, R.id.note_preview }, 0);
+                        R.id.note_category_label, R.id.note_preview });
 
         // 复用格式化器，并明确使用中国标准时间，避免模拟器默认时区为 UTC。
         final SimpleDateFormat timeFormat =
@@ -260,7 +266,16 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         mGridView.setAdapter(mCardAdapter);
         mGridView.setOnItemClickListener((parent, view, position, id) ->
                 onListItemClick(getListView(), view, position, id));
-        mGridView.setOnCreateContextMenuListener(this);
+        // 长按只进入多选，不再弹出会打断连续勾选的上下文菜单。
+        AdapterView.OnItemLongClickListener longClick = (parent, view, position, id) -> {
+            if (!mTrashBusy) {
+                ensureSelectionMode();
+                toggleSelection(id);
+            }
+            return true;
+        };
+        getListView().setOnItemLongClickListener(longClick);
+        mGridView.setOnItemLongClickListener(longClick);
         mCardsMode = getSharedPreferences(VIEW_PREFERENCES, MODE_PRIVATE)
                 .getBoolean(KEY_CARDS_MODE, false);
         findViewById(R.id.view_mode_list).setOnClickListener(view -> setCardsMode(false));
@@ -268,6 +283,16 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         updateDisplayMode();
         mFloatingAdd = (FloatingAddButton) findViewById(R.id.floating_add);
         mFloatingAdd.setOnClickListener(view -> createNote());
+        if (savedInstanceState != null) {
+            long[] selected = savedInstanceState.getLongArray(STATE_SELECTED_IDS);
+            if (selected != null && selected.length > 0) {
+                ensureSelectionMode();
+                for (long selectedId : selected) {
+                    mSelectedIds.add(selectedId);
+                }
+                refreshSelection();
+            }
+        }
         // 惯性滚动也算“移动”，只有停止滚动后才开始计算静止时间。
         AbsListView.OnScrollListener scrollListener = new AbsListView.OnScrollListener() {
             @Override
@@ -302,6 +327,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
             @Override
             public boolean onQueryTextChange(String newText) {
+                finishSelection();
                 revealAddButton();
                 mSearchQuery = newText.trim();
                 mSearchHandler.removeCallbacks(mSearchRunnable);
@@ -348,16 +374,30 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
         // 列表与卡片共享后台查询，仅加载 240 字符摘要，不读取完整长文。
         return new CursorLoader(this, getIntent().getData(), PROJECTION,
-                selection, selectionArgs, NotePad.Notes.DEFAULT_SORT_ORDER);
+                selection, selectionArgs, mInTrash
+                        ? NotePad.Notes.COLUMN_NAME_DELETED_AT + " DESC, _id DESC"
+                        : NotePad.Notes.DEFAULT_SORT_ORDER);
     }
 
     @Override
     public void onLoadFinished(Loader<Cursor> loader, Cursor data) {
         mEmptyView.setText(mSearchQuery.isEmpty() && mCategoryFilter == NoteCategories.ALL
-                ? R.string.notes_empty : R.string.notes_search_empty);
+                ? (mInTrash ? R.string.trash_empty : R.string.notes_empty) : R.string.notes_search_empty);
         // CursorLoader 管理游标的关闭；这里仅交换游标，不能手动关闭旧游标。
         mAdapter.swapCursor(data);
         mCardAdapter.swapCursor(data);
+        // 后台数据变化后清理已不在当前结果中的 ID，避免按旧位置操作另一篇笔记。
+        if (!mSelectedIds.isEmpty()) {
+            java.util.HashSet<Long> visibleIds = new java.util.HashSet<>();
+            int oldPosition = data.getPosition();
+            for (int position = 0; position < data.getCount(); position++) {
+                data.moveToPosition(position);
+                visibleIds.add(data.getLong(0));
+            }
+            data.moveToPosition(oldPosition);
+            mSelectedIds.retainAll(visibleIds);
+        }
+        refreshSelection();
         updateDisplayMode();
     }
 
@@ -370,6 +410,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        outState.putLongArray(STATE_SELECTED_IDS, selectedIds());
         outState.putString(STATE_SEARCH_QUERY, mSearchQuery);
         outState.putInt(STATE_CATEGORY_FILTER, mCategoryFilter);
         super.onSaveInstanceState(outState);
@@ -380,21 +421,42 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         // 防止界面销毁后，尚未执行的输入回调继续访问 Activity。
         mSearchHandler.removeCallbacks(mSearchRunnable);
         mAddHandler.removeCallbacks(mHideAdd);
+        if (mModeAnimator != null) {
+            mModeAnimator.cancel();
+        }
         super.onDestroy();
     }
 
     /** 切换仅影响展示，保留搜索、分类、笔记顺序和各视图的滚动位置。 */
     private void setCardsMode(boolean cardsMode) {
+        if (mCardsMode == cardsMode) {
+            return;
+        }
         mCardsMode = cardsMode;
         mListScrolling = false;
         getSharedPreferences(VIEW_PREFERENCES, MODE_PRIVATE).edit()
                 .putBoolean(KEY_CARDS_MODE, cardsMode).apply();
         updateDisplayMode();
+        // 只在用户切换模式时淡入内容，搜索刷新不重复播放；页面背景始终保持不透明。
+        View content = mCardsMode ? mGridView : getListView();
+        if (content.getVisibility() == View.VISIBLE) {
+            ObjectAnimator animator = ObjectAnimator.ofFloat(content, "alpha", 0.65f, 1f);
+            animator.setDuration(160);
+            animator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+            mModeAnimator = animator;
+            animator.start();
+        }
         revealAddButton();
     }
 
     /** 两种控件共用一个空状态，由这里统一管理，避免空列表重新显示旧模式。 */
     private void updateDisplayMode() {
+        if (mModeAnimator != null) {
+            mModeAnimator.cancel();
+            mModeAnimator = null;
+        }
+        getListView().setAlpha(1f);
+        mGridView.setAlpha(1f);
         boolean empty = mAdapter.getCount() == 0;
         getListView().setVisibility(!mCardsMode && !empty ? View.VISIBLE : View.GONE);
         mGridView.setVisibility(mCardsMode && !empty ? View.VISIBLE : View.GONE);
@@ -410,6 +472,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private void updateCategoryFilters() {
         ViewGroup filters = (ViewGroup) findViewById(R.id.category_filters);
         NoteCategories.populateFilters(filters, mCategoryFilter, category -> {
+            finishSelection();
             mCategoryFilter = category;
             updateCategoryFilters();
             mSearchHandler.removeCallbacks(mSearchRunnable);
@@ -435,6 +498,8 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         // Inflate menu from XML resource
         MenuInflater inflater = getMenuInflater();
         inflater.inflate(R.menu.list_options_menu, menu);
+        menu.findItem(R.id.menu_trash).setVisible(!mInTrash);
+        menu.findItem(R.id.menu_paste).setVisible(!mInTrash);
 
         // Generate any additional actions that can be performed on the
         // overall list.  In a normal install, there are no additional
@@ -451,6 +516,10 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         super.onPrepareOptionsMenu(menu);
+        if (mInTrash) {
+            menu.removeGroup(Menu.CATEGORY_ALTERNATIVE);
+            return true;
+        }
 
         // The paste menu item is enabled if there is data on the clipboard.
         ClipboardManager clipboard = (ClipboardManager)
@@ -581,6 +650,15 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         if (!mListResumed || mFloatingAdd == null) {
             return;
         }
+        if (mInTrash || mSelectionMode != null) {
+            mAddHandler.removeCallbacks(mHideAdd);
+            if (mAddFade != null) {
+                mAddFade.cancel();
+                mAddFade = null;
+            }
+            mFloatingAdd.setVisibility(View.GONE);
+            return;
+        }
         mAddHandler.removeCallbacks(mHideAdd);
         if (mAddFade != null) {
             mAddFade.cancel();
@@ -601,6 +679,14 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home && mInTrash) {
+            finish();
+            return true;
+        }
+        if (item.getItemId() == R.id.menu_trash) {
+            startActivity(new Intent(this, NotesList.class).setData(NotePad.Notes.TRASH_URI));
+            return true;
+        }
         if (item.getItemId() == R.id.menu_palette) {
             AppearanceSettings.showPicker(this);
             return true;
@@ -618,147 +704,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     }
 
     /**
-     * This method is called when the user context-clicks a note in the list. NotesList registers
-     * itself as the handler for context menus in its ListView (this is done in onCreate()).
-     *
-     * The only available options are COPY and DELETE.
-     *
-     * Context-click is equivalent to long-press.
-     *
-     * @param menu A ContexMenu object to which items should be added.
-     * @param view The View for which the context menu is being constructed.
-     * @param menuInfo Data associated with view.
-     * @throws ClassCastException
-     */
-    @Override
-    public void onCreateContextMenu(ContextMenu menu, View view, ContextMenuInfo menuInfo) {
-
-        // The data from the menu item.
-        AdapterView.AdapterContextMenuInfo info;
-
-        // Tries to get the position of the item in the ListView that was long-pressed.
-        try {
-            // Casts the incoming data object into the type for AdapterView objects.
-            info = (AdapterView.AdapterContextMenuInfo) menuInfo;
-        } catch (ClassCastException e) {
-            // If the menu object can't be cast, logs an error.
-            Log.e(TAG, "bad menuInfo", e);
-            return;
-        }
-
-        /*
-         * Gets the data associated with the item at the selected position. getItem() returns
-         * whatever the backing adapter of the ListView has associated with the item. In NotesList,
-         * the adapter associated all of the data for a note with its list item. As a result,
-         * getItem() returns that data as a Cursor.
-         */
-        Cursor cursor = (Cursor) (view == mGridView ? mCardAdapter : mAdapter)
-                .getItem(info.position);
-
-        // If the cursor is empty, then for some reason the adapter can't get the data from the
-        // provider, so returns null to the caller.
-        if (cursor == null) {
-            // For some reason the requested item isn't available, do nothing
-            return;
-        }
-
-        // Inflate menu from XML resource
-        MenuInflater inflater = getMenuInflater();
-        inflater.inflate(R.menu.list_context_menu, menu);
-
-        // Sets the menu header to be the title of the selected note.
-        menu.setHeaderTitle(cursor.getString(COLUMN_INDEX_TITLE));
-
-        // Append to the
-        // menu items for any other activities that can do stuff with it
-        // as well.  This does a query on the system for any activities that
-        // implement the ALTERNATIVE_ACTION for our data, adding a menu item
-        // for each one that is found.
-        Intent intent = new Intent(null, Uri.withAppendedPath(getIntent().getData(), 
-                                        Integer.toString((int) info.id) ));
-        intent.addCategory(Intent.CATEGORY_ALTERNATIVE);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        menu.addIntentOptions(Menu.CATEGORY_ALTERNATIVE, 0, 0,
-                new ComponentName(this, NotesList.class), null, intent, 0, null);
-    }
-
-    /**
-     * This method is called when the user selects an item from the context menu
-     * (see onCreateContextMenu()). The only menu items that are actually handled are DELETE and
-     * COPY. Anything else is an alternative option, for which default handling should be done.
-     *
-     * @param item The selected menu item
-     * @return True if the menu item was DELETE, and no default processing is need, otherwise false,
-     * which triggers the default handling of the item.
-     * @throws ClassCastException
-     */
-    @Override
-    public boolean onContextItemSelected(MenuItem item) {
-        // The data from the menu item.
-        AdapterView.AdapterContextMenuInfo info;
-
-        /*
-         * Gets the extra info from the menu item. When an note in the Notes list is long-pressed, a
-         * context menu appears. The menu items for the menu automatically get the data
-         * associated with the note that was long-pressed. The data comes from the provider that
-         * backs the list.
-         *
-         * The note's data is passed to the context menu creation routine in a ContextMenuInfo
-         * object.
-         *
-         * When one of the context menu items is clicked, the same data is passed, along with the
-         * note ID, to onContextItemSelected() via the item parameter.
-         */
-        try {
-            // Casts the data object in the item into the type for AdapterView objects.
-            info = (AdapterView.AdapterContextMenuInfo) item.getMenuInfo();
-        } catch (ClassCastException e) {
-
-            // If the object can't be cast, logs an error
-            Log.e(TAG, "bad menuInfo", e);
-
-            // Triggers default processing of the menu item.
-            return false;
-        }
-        // Appends the selected note's ID to the URI sent with the incoming Intent.
-        Uri noteUri = ContentUris.withAppendedId(getIntent().getData(), info.id);
-
-        /*
-         * Gets the menu item's ID and compares it to known actions.
-         */
-        int id = item.getItemId();
-        if (id == R.id.context_open) {
-            // Launch activity to view/edit the currently selected item
-            startActivity(new Intent(Intent.ACTION_EDIT, noteUri));
-            return true;
-        } else if (id == R.id.context_copy) { //BEGIN_INCLUDE(copy)
-            // Gets a handle to the clipboard service.
-            ClipboardManager clipboard = (ClipboardManager)
-                    getSystemService(Context.CLIPBOARD_SERVICE);
-
-            // Copies the notes URI to the clipboard. In effect, this copies the note itself
-            clipboard.setPrimaryClip(ClipData.newUri(   // new clipboard item holding a URI
-                    getContentResolver(),               // resolver to retrieve URI info
-                    "Note",                             // label for the clip
-                    noteUri));                          // the URI
-
-            // Returns to the caller and skips further processing.
-            return true;
-            //END_INCLUDE(copy)
-        } else if (id == R.id.context_delete) {
-            // Deletes the note from the provider by passing in a URI in note ID format.
-            // Please see the introductory note about performing provider operations on the
-            // UI thread.
-            AppearanceSettings.confirmDelete(this,
-                    () -> getContentResolver().delete(noteUri, null, null));
-
-            // Returns to the caller and skips further processing.
-            return true;
-        }
-        return super.onContextItemSelected(item);
-    }
-
-    /**
      * This method is called when the user clicks a note in the displayed list.
      *
      * This method handles incoming actions of either PICK (get data from the provider) or
@@ -771,6 +716,21 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
      */
     @Override
     protected void onListItemClick(ListView l, View v, int position, long id) {
+        if (mTrashBusy) {
+            return;
+        }
+        if (mSelectionMode != null) {
+            toggleSelection(id);
+            return;
+        }
+        if (mInTrash) {
+            new AlertDialog.Builder(this).setTitle(R.string.restore_note)
+                    .setMessage(R.string.restore_note_message)
+                    .setNegativeButton(R.string.button_cancel, null)
+                    .setPositiveButton(R.string.restore_note,
+                            (dialog, which) -> changeTrashState(new long[] { id })).show();
+            return;
+        }
 
         // Constructs a new URI from the incoming URI and the row ID
         Uri uri = ContentUris.withAppendedId(getIntent().getData(), id);
@@ -789,6 +749,173 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             // Sends out an Intent to start an Activity that can handle ACTION_EDIT. The
             // Intent's data is the note ID URI. The effect is to call NoteEdit.
             startActivity(new Intent(Intent.ACTION_EDIT, uri));
+        }
+    }
+
+    /** 两种展示共用按 ID 保存的选区，滚动复用、排序和模式切换均不会选错笔记。 */
+    private class SelectionAdapter extends SimpleCursorAdapter {
+        SelectionAdapter(int layout, String[] from, int[] to) {
+            super(NotesList.this, layout, null, from, to, 0);
+        }
+
+        @Override
+        public void bindView(View view, Context context, Cursor cursor) {
+            super.bindView(view, context, cursor);
+            boolean checked = mSelectedIds.contains(cursor.getLong(0));
+            view.setActivated(checked);
+            view.setSelected(checked);
+            CheckBox mark = (CheckBox) view.findViewById(R.id.note_selection);
+            mark.setVisibility(mSelectionMode == null ? View.GONE : View.VISIBLE);
+            mark.setChecked(checked);
+        }
+    }
+
+    private long[] selectedIds() {
+        long[] ids = new long[mSelectedIds.size()];
+        int i = 0;
+        for (long id : mSelectedIds) {
+            ids[i++] = id;
+        }
+        return ids;
+    }
+
+    private void toggleSelection(long id) {
+        if (!mSelectedIds.remove(id)) {
+            mSelectedIds.add(id);
+        }
+        refreshSelection();
+    }
+
+    private void refreshSelection() {
+        if (mSelectionMode != null) {
+            mSelectionMode.setTitle(getString(R.string.selected_notes, mSelectedIds.size()));
+            mSelectionMode.invalidate();
+        }
+        mAdapter.notifyDataSetChanged();
+        mCardAdapter.notifyDataSetChanged();
+        // ListActivity 的空状态监听会在数据通知后自动显示 ListView，需重新应用当前模式。
+        // 否则在卡片模式勾选笔记时，隐藏的列表会浮现在卡片后面。
+        updateDisplayMode();
+    }
+
+    private void finishSelection() {
+        if (mSelectionMode != null) {
+            mSelectionMode.finish();
+        }
+    }
+
+    private void ensureSelectionMode() {
+        if (mSelectionMode != null) {
+            return;
+        }
+        mSelectionMode = startActionMode(new ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                getMenuInflater().inflate(R.menu.note_selection_menu, menu);
+                menu.findItem(R.id.selection_apply).setTitle(mInTrash
+                        ? R.string.restore_note : R.string.move_to_trash);
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                menu.findItem(R.id.selection_apply).setEnabled(!mTrashBusy && !mSelectedIds.isEmpty());
+                menu.findItem(R.id.selection_all).setEnabled(!mTrashBusy);
+                return true;
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (mTrashBusy) {
+                    return true;
+                }
+                if (item.getItemId() == R.id.selection_all) {
+                    Cursor cursor = mAdapter.getCursor();
+                    if (cursor != null) {
+                        int oldPosition = cursor.getPosition();
+                        boolean clear = mSelectedIds.size() == cursor.getCount();
+                        mSelectedIds.clear();
+                        if (!clear) {
+                            for (int i = 0; i < cursor.getCount(); i++) {
+                                cursor.moveToPosition(i);
+                                mSelectedIds.add(cursor.getLong(0));
+                            }
+                        }
+                        cursor.moveToPosition(oldPosition);
+                        refreshSelection();
+                    }
+                    return true;
+                }
+                if (item.getItemId() == R.id.selection_apply) {
+                    final long[] ids = selectedIds();
+                    if (mInTrash) {
+                        changeTrashState(ids);
+                    } else {
+                        new AlertDialog.Builder(NotesList.this).setTitle(R.string.move_to_trash)
+                                .setMessage(getString(R.string.recycle_selected_message, ids.length))
+                                .setNegativeButton(R.string.button_cancel, null)
+                                .setPositiveButton(R.string.move_to_trash,
+                                        (dialog, which) -> changeTrashState(ids)).show();
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+                mSelectionMode = null;
+                mSelectedIds.clear();
+                refreshSelection();
+                revealAddButton();
+            }
+        });
+        revealAddButton();
+    }
+
+    /** 批量写入放在后台，一次 SQL 完成；失败时保留选区，允许用户重试。 */
+    private void changeTrashState(long[] ids) {
+        if (mTrashBusy || ids.length == 0) {
+            return;
+        }
+        mTrashBusy = true;
+        refreshSelection();
+        final android.content.ContentResolver resolver = getApplicationContext().getContentResolver();
+        new AsyncTask<Void, Void, Integer>() {
+            @Override
+            protected Integer doInBackground(Void... ignored) {
+                try {
+                    return TrashOperations.setTrashed(resolver, ids, !mInTrash);
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "回收站操作失败", error);
+                    return -1;
+                }
+            }
+
+            @Override
+            protected void onPostExecute(Integer count) {
+                mTrashBusy = false;
+                if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
+                    return;
+                }
+                if (count >= 0) {
+                    finishSelection();
+                    Toast.makeText(NotesList.this, getString(mInTrash
+                            ? R.string.restored_notes : R.string.recycled_notes, count), Toast.LENGTH_SHORT).show();
+                } else {
+                    refreshSelection();
+                    Toast.makeText(NotesList.this, R.string.trash_operation_failed, Toast.LENGTH_LONG).show();
+                }
+            }
+        }.execute();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mSelectionMode != null) {
+            finishSelection();
+        } else {
+            super.onBackPressed();
         }
     }
 }

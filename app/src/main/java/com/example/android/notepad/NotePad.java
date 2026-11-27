@@ -83,6 +83,12 @@ public final class NotePad {
          */
         public static final Uri CONTENT_URI =  Uri.parse(SCHEME + AUTHORITY + PATH_NOTES);
 
+        /** 回收站只用于查询；恢复仍按原笔记 ID 更新，保证图片和格式的关联不变。 */
+        public static final Uri TRASH_URI = Uri.parse(SCHEME + AUTHORITY + "/trash");
+
+        /** 0 表示正常笔记，其他正数为移入回收站的时间（毫秒）。 */
+        public static final String COLUMN_NAME_DELETED_AT = "deleted_at";
+
         /**
          * The content URI base for a single note. Callers must
          * append a numeric note id to this Uri to retrieve a note

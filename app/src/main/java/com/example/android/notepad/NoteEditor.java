@@ -28,17 +28,24 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -57,6 +64,10 @@ public class NoteEditor extends Activity {
     private RichNoteEditText mText;
     private EditText mTitle;
     private Spinner mCategory;
+    private TextView mStatistics;
+    private long mModifiedTime;
+    // 合并同一次 Markdown 替换产生的多次回调，避免重复统计正文。
+    private final Runnable mRefreshStatistics = this::refreshStatistics;
     // 快照顺序与 PROJECTION 一致：标题、纯文本正文、格式 JSON、分类编号。
     private String[] mOriginal; // 首次打开时的数据，供“放弃修改”恢复。
     private String[] mSaved; // 最近成功保存的数据，供下一次保存判断是否真的发生变化。
@@ -103,6 +114,7 @@ public class NoteEditor extends Activity {
         mText = (RichNoteEditText) findViewById(R.id.note);
         mTitle = (EditText) findViewById(R.id.note_title);
         mCategory = (Spinner) findViewById(R.id.note_category);
+        mStatistics = (TextView) findViewById(R.id.note_statistics);
         mCategory.setAdapter(NoteCategories.spinnerAdapter(this));
         String[] document = state == null ? mSaved.clone() : state.getStringArray("document");
         if (document == null) {
@@ -118,17 +130,32 @@ public class NoteEditor extends Activity {
             paste();
         }
         ((EditorToolbar) findViewById(R.id.editor_toolbar)).setOnAction(this::onEditorAction);
+        mText.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable text) {
+                    mText.removeCallbacks(mRefreshStatistics);
+                    mText.post(mRefreshStatistics);
+            }
+        });
+        refreshStatistics();
         setResult(RESULT_OK, new Intent().setData(mUri).setAction(mUri.toString()));
     }
     /** 将游标复制为普通数据并及时关闭；页面不持有数据库游标。 */
     private String[] readNote(Uri uri) {
-        Cursor cursor = getContentResolver().query(uri, PROJECTION, null, null, null);
+        String[] projection = Arrays.copyOf(PROJECTION, PROJECTION.length + 1);
+        projection[PROJECTION.length] = NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE;
+        Cursor cursor = getContentResolver().query(uri, projection, null, null, null);
         if (cursor == null) {
             return null;
         }
         try {
             if (!cursor.moveToFirst()) {
                 return null;
+            }
+            // 粘贴来源笔记时不覆盖当前笔记自身的最后保存时间。
+            if (uri.equals(mUri)) {
+                mModifiedTime = cursor.getLong(PROJECTION.length);
             }
             return new String[] {
                 cursor.getString(0), cursor.getString(1), cursor.getString(2),
@@ -149,6 +176,27 @@ public class NoteEditor extends Activity {
             mTitle.getText().toString(), mText.getText().toString(),
             mText.richText(), Integer.toString(mCategory.getSelectedItemPosition())
         };
+    }
+
+    /** 字数采用非空白 Unicode 字符数，排除图片和分割线占位符，只统计正文。 */
+    private void refreshStatistics() {
+        if (mStatistics == null) {
+            return;
+        }
+        CharSequence text = mText.getText();
+        int count = 0;
+        for (int i = 0; i < text.length();) {
+            int codePoint = Character.codePointAt(text, i);
+            if (!Character.isWhitespace(codePoint) && !Character.isSpaceChar(codePoint)
+                && codePoint != 0xfffc) {
+                count++;
+            }
+            i += Character.charCount(codePoint);
+        }
+        SimpleDateFormat format = new SimpleDateFormat("M月d日 ah:mm", Locale.CHINA);
+        format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        mStatistics.setText(getString(R.string.note_statistics,
+            format.format(new Date(mModifiedTime)), count));
     }
     @Override
     protected void onResume() {
@@ -178,7 +226,7 @@ public class NoteEditor extends Activity {
     /** 仅实际改动才更新时间；纯查看不改变笔记排序。 */
     private void save() {
         String[] document = currentDocument();
-        if (isFinishing() && document[0].trim().isEmpty() && document[1].isEmpty()) {
+        if (mNewNote && isFinishing() && document[0].trim().isEmpty() && document[1].isEmpty()) {
             deleteNote();
             setResult(RESULT_CANCELED);
             return;
@@ -206,8 +254,12 @@ public class NoteEditor extends Activity {
         for (int i = 0; i < PROJECTION.length; i++) {
             values.put(PROJECTION[i], document[i]);
         }
-        values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, System.currentTimeMillis());
-        getContentResolver().update(mUri, values, null, null);
+        long modifiedTime = System.currentTimeMillis();
+        values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, modifiedTime);
+        if (getContentResolver().update(mUri, values, null, null) > 0) {
+            mModifiedTime = modifiedTime;
+            refreshStatistics();
+        }
     }
     private void deleteNote() {
         mClosed = true;
@@ -231,8 +283,19 @@ public class NoteEditor extends Activity {
         }
         if (id == R.id.menu_delete) {
             AppearanceSettings.confirmDelete(this, () -> {
-                deleteNote();
-                finish();
+                try {
+                    // 先保存当前草稿，再软删除；恢复后仍是用户刚编辑的完整内容。
+                    save();
+                    long noteId = android.content.ContentUris.parseId(mUri);
+                    if (TrashOperations.setTrashed(getContentResolver(), new long[] { noteId }, true) > 0) {
+                        mClosed = true;
+                        finish();
+                    } else {
+                        Toast.makeText(this, R.string.trash_operation_failed, Toast.LENGTH_LONG).show();
+                    }
+                } catch (RuntimeException error) {
+                    Toast.makeText(this, R.string.trash_operation_failed, Toast.LENGTH_LONG).show();
+                }
             });
             return true;
         }
@@ -260,7 +323,7 @@ public class NoteEditor extends Activity {
             case "image":
                 mImagePosition = Math.max(0, mText.getSelectionStart());
                 Intent image = new Intent(Build.VERSION.SDK_INT >= 19
-                ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+                    ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
                 image.setType("image/*");
                 image.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
@@ -304,7 +367,7 @@ public class NoteEditor extends Activity {
             String address = url.getText().toString().trim();
             Uri parsed = Uri.parse(address);
             if (!("https".equalsIgnoreCase(parsed.getScheme()) || "http".equalsIgnoreCase(parsed.getScheme()))
-                || parsed.getHost() == null) {
+                    || parsed.getHost() == null) {
                 url.setError("请输入完整的 http 或 https 地址");
                 return;
             }
@@ -371,18 +434,18 @@ public class NoteEditor extends Activity {
         toast("正在导入图片…");
         // 图片读取、采样和压缩均在后台，避免大图阻塞键盘和正文滚动。
         mImages.execute(() -> {
-            try {
-                String fileName = importImage(uri);
-                runOnUiThread(() -> {
-                    if (!mDestroyed && !mClosed) {
-                        mText.insertImage(fileName, position);
-                        save();
+                try {
+                    String fileName = importImage(uri);
+                    runOnUiThread(() -> {
+                        if (!mDestroyed && !mClosed) {
+                            mText.insertImage(fileName, position);
+                            save();
                     }
                 });
             } catch (Exception | OutOfMemoryError e) {
-                runOnUiThread(() -> {
-                    if (!mDestroyed) {
-                        toast("图片导入失败，请选择较小的有效图片");
+                    runOnUiThread(() -> {
+                        if (!mDestroyed) {
+                            toast("图片导入失败，请选择较小的有效图片");
                     }
                 });
             }
@@ -397,72 +460,75 @@ public class NoteEditor extends Activity {
         boolean complete = false;
         try {
             try (InputStream input = getContentResolver().openInputStream(uri);
-            FileOutputStream stream = new FileOutputStream(scratch)) {
+                FileOutputStream stream = new FileOutputStream(scratch)) {
                 if (input == null) {
-                throw new java.io.IOException("No image stream");
+                    throw new java.io.IOException("No image stream");
                 }
                 byte[] buffer = new byte[8192];
                 int count, total = 0;
                 while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > MAX_IMAGE_BYTES) {
-                throw new java.io.IOException("Image too large");
+                    total += count;
+                    if (total > MAX_IMAGE_BYTES) {
+                        throw new java.io.IOException("Image too large");
                     }
-                stream.write(buffer, 0, count);
+                    stream.write(buffer, 0, count);
                 }
             }
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(scratch.getAbsolutePath(), options);
-                if (options.outWidth <= 0 || options.outHeight <= 0) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(scratch.getAbsolutePath(), options);
+            if (options.outWidth <= 0 || options.outHeight <= 0) {
                 throw new java.io.IOException("Invalid image");
             }
-                options.inSampleSize = 1;
-                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > MAX_IMAGE_EDGE) {
+            options.inSampleSize = 1;
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > MAX_IMAGE_EDGE) {
                 options.inSampleSize *= 2;
             }
-                options.inJustDecodeBounds = false;
-                bitmap = BitmapFactory.decodeFile(scratch.getAbsolutePath(), options);
-                if (bitmap == null) {
+            options.inJustDecodeBounds = false;
+            bitmap = BitmapFactory.decodeFile(scratch.getAbsolutePath(), options);
+            if (bitmap == null) {
                 throw new java.io.IOException("Decode failed");
             }
-                output = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.RGB_565);
-                Canvas canvas = new Canvas(output);
-                canvas.drawColor(Color.WHITE);
-                canvas.drawBitmap(bitmap, 0, 0, null);
-                File directory = new File(getFilesDir(), "note_images");
-                if (!directory.isDirectory() && !directory.mkdirs()) {
+            output = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.RGB_565);
+            Canvas canvas = new Canvas(output);
+            canvas.drawColor(Color.WHITE);
+            canvas.drawBitmap(bitmap, 0, 0, null);
+            File directory = new File(getFilesDir(), "note_images");
+            if (!directory.isDirectory() && !directory.mkdirs()) {
                 throw new java.io.IOException("No image directory");
             }
-                String name = UUID.randomUUID().toString() + ".jpg";
-                target = new File(directory, name);
-                try (FileOutputStream stream = new FileOutputStream(target)) {
-                    if (!output.compress(Bitmap.CompressFormat.JPEG, 85, stream)) {
+            String name = UUID.randomUUID().toString() + ".jpg";
+            target = new File(directory, name);
+            try (FileOutputStream stream = new FileOutputStream(target)) {
+                if (!output.compress(Bitmap.CompressFormat.JPEG, 85, stream)) {
                     throw new java.io.IOException("Encode failed");
                 }
             }
-                    complete = true;
-                    return name;
+            complete = true;
+            return name;
         } finally {
-                    scratch.delete();
-                    if (!complete && target != null) {
-                    target.delete();
+            scratch.delete();
+            if (!complete && target != null) {
+                target.delete();
             }
-                    if (bitmap != null) {
-                    bitmap.recycle();
+            if (bitmap != null) {
+                bitmap.recycle();
             }
-                    if (output != null) {
-                    output.recycle();
+            if (output != null) {
+                output.recycle();
             }
         }
     }
-                    private void toast(String text) {
-                    Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
-                    @Override
-                    protected void onDestroy() {
-                    mDestroyed = true;
-                    mImages.shutdown();
-                    super.onDestroy();
+    @Override
+    protected void onDestroy() {
+        mDestroyed = true;
+        if (mText != null) {
+            mText.removeCallbacks(mRefreshStatistics);
+        }
+        mImages.shutdown();
+        super.onDestroy();
     }
 }
