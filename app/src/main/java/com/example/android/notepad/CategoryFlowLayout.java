@@ -36,7 +36,8 @@ public class CategoryFlowLayout extends ViewGroup {
         for (int i = 0; i < count; i++) {
             View child = getChildAt(i);
             // 末项吸收像素取整误差，保证所有按钮都在可用宽度以内。
-            int childWidth = i == count - 1 ? contentWidth - assigned
+            int childWidth = i == count - 1
+                    ? contentWidth - assigned
                     : total == 0 ? 0 : (int) ((long) contentWidth * desiredWidths[i] / total);
             assigned += childWidth;
             if (child instanceof TextView) {

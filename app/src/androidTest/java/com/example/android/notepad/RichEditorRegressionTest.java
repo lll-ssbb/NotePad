@@ -34,7 +34,8 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
                 view.performFormat(action);
                 RichNoteEditText restored = editor();
                 restored.loadDocument(view.getText().toString(), view.richText());
-                Class<?> type = "underline".equals(action) ? UnderlineSpan.class
+                Class<?> type = "underline".equals(action)
+                        ? UnderlineSpan.class
                         : "strike".equals(action) ? StrikethroughSpan.class : StyleSpan.class;
                 Object[] spans = restored.getText().getSpans(0, 6, type);
                 assertEquals(action, 1, spans.length);
@@ -105,10 +106,13 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
             RichNoteEditText view = editor();
             view.loadDocument("abc", "");
             view.setSelection(0, 3);
-            int[] keys = {KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_U, KeyEvent.KEYCODE_S};
+            int[] keys = {KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_U,
+                    KeyEvent.KEYCODE_S};
             for (int key : keys) {
-                int meta = KeyEvent.META_CTRL_ON | (key == KeyEvent.KEYCODE_S ? KeyEvent.META_SHIFT_ON : 0);
-                assertTrue(view.handleShortcut(new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, key, 0, meta)));
+                int meta = KeyEvent.META_CTRL_ON
+                        | (key == KeyEvent.KEYCODE_S ? KeyEvent.META_SHIFT_ON : 0);
+                assertTrue(view
+                        .handleShortcut(new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, key, 0, meta)));
             }
             assertEquals(2, view.getText().getSpans(0, 3, StyleSpan.class).length);
             assertEquals(1, view.getText().getSpans(0, 3, UnderlineSpan.class).length);
@@ -186,10 +190,10 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
 
     private void tap(RichNoteEditText view, float x, float y, long duration) {
         long now = android.os.SystemClock.uptimeMillis();
-        android.view.MotionEvent down = android.view.MotionEvent.obtain(
-                now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
-        android.view.MotionEvent up = android.view.MotionEvent.obtain(
-                now, now + duration, android.view.MotionEvent.ACTION_UP, x, y, 0);
+        android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now,
+                android.view.MotionEvent.ACTION_DOWN, x, y, 0);
+        android.view.MotionEvent up = android.view.MotionEvent.obtain(now, now + duration,
+                android.view.MotionEvent.ACTION_UP, x, y, 0);
         view.onTouchEvent(down);
         view.onTouchEvent(up);
         down.recycle();
@@ -226,12 +230,14 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put(NotePad.Notes.COLUMN_NAME_TITLE, "富文本回归测试专用");
         values.put(NotePad.Notes.COLUMN_NAME_NOTE, "abcdef");
-        android.net.Uri uri = context.getContentResolver().insert(NotePad.Notes.CONTENT_URI, values);
+        android.net.Uri uri = context.getContentResolver().insert(NotePad.Notes.CONTENT_URI,
+                values);
         assertNotNull(uri);
         android.app.Activity activity = null;
         try {
-            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_EDIT,
-                    uri, context, NoteEditor.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.content.Intent intent = new android.content.Intent(
+                    android.content.Intent.ACTION_EDIT, uri, context, NoteEditor.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = getInstrumentation().startActivitySync(intent);
             final android.app.Activity first = activity;
             runTestOnUiThread(() -> {
@@ -262,7 +268,8 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
     }
 
     private android.view.View described(android.view.View view, String description) {
-        if (description.contentEquals(view.getContentDescription() == null ? "" : view.getContentDescription())) {
+        if (description.contentEquals(
+                view.getContentDescription() == null ? "" : view.getContentDescription())) {
             return view;
         }
         if (view instanceof android.view.ViewGroup) {
@@ -291,7 +298,8 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
         runTestOnUiThread(() -> {
             android.view.View formats = toolbar[0].getChildAt(1);
             assertEquals(android.view.View.VISIBLE, formats.getVisibility());
-            assertEquals(NoteCategories.dp(toolbar[0].getContext(), 56), formats.getLayoutParams().height);
+            assertEquals(NoteCategories.dp(toolbar[0].getContext(), 56),
+                    formats.getLayoutParams().height);
             described(toolbar[0], "收起文字格式").performClick();
         });
         android.os.SystemClock.sleep(250);
@@ -304,8 +312,8 @@ public class RichEditorRegressionTest extends InstrumentationTestCase {
         android.content.SharedPreferences prefs = context.getSharedPreferences("note_display", 0);
         boolean previousMode = prefs.getBoolean("cards_mode", false);
         // 此测试只切换显示，不删除和修改任何用户笔记。
-        android.app.Activity activity = getInstrumentation().startActivitySync(
-                new android.content.Intent(context, NotesList.class)
+        android.app.Activity activity = getInstrumentation()
+                .startActivitySync(new android.content.Intent(context, NotesList.class)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
             getInstrumentation().waitForIdleSync();

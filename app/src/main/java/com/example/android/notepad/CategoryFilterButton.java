@@ -20,8 +20,7 @@ final class CategoryFilterButton extends TextView {
         float textWidth = getPaint().measureText(getText().toString());
         int extra = Math.max(0, (int) ((getMeasuredWidth() - getCompoundPaddingLeft()
                 - getCompoundPaddingRight() - textWidth) / 2f));
-        setPadding(basePadding + extra, getPaddingTop(),
-                basePadding + extra, getPaddingBottom());
+        setPadding(basePadding + extra, getPaddingTop(), basePadding + extra, getPaddingBottom());
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 }

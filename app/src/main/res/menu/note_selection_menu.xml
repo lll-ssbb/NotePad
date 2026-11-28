@@ -4,4 +4,6 @@
         android:showAsAction="ifRoom" />
     <item android:id="@+id/selection_apply" android:title="@string/move_to_trash"
         android:showAsAction="always" />
+    <item android:id="@+id/selection_delete_forever" android:title="@string/delete_forever"
+        android:showAsAction="never" />
 </menu>

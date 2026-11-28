@@ -1,4 +1,5 @@
 package com.example.android.notepad;
+
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
@@ -21,6 +22,7 @@ import android.widget.EditText;
 import android.widget.Toast;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 /** 原生 EditText 富文本编辑器：Span 实时绘制，正文无需切换预览模式。 */
 public class RichNoteEditText extends EditText {
     // 在程序删除 Markdown 标记或恢复内容时屏蔽 TextWatcher，避免递归转换。
@@ -35,31 +37,30 @@ public class RichNoteEditText extends EditText {
         setCustomSelectionActionModeCallback(new ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                String[] labels = {
-                    "加粗", "斜体", "下划线", "删除线"
-                };
+                String[] labels = {"加粗", "斜体", "下划线", "删除线"};
                 for (int i = 0; i < labels.length; i++) {
                     menu.add(0, FORMAT_MENU_START + i, i, labels[i])
-                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
                 }
                 return true;
             }
+
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
                 return false;
             }
+
             @Override
             public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
                 int index = item.getItemId() - FORMAT_MENU_START;
                 if (index < 0 || index > 3) {
                     return false;
                 }
-                String[] actions = {
-                    "bold", "italic", "underline", "strike"
-                };
+                String[] actions = {"bold", "italic", "underline", "strike"};
                 performFormat(actions[index]);
                 return true;
             }
+
             @Override
             public void onDestroyActionMode(ActionMode mode) {
             }
@@ -68,11 +69,13 @@ public class RichNoteEditText extends EditText {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
             }
+
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 mChangeStart = start;
                 mInserted = count;
             }
+
             @Override
             public void afterTextChanged(Editable text) {
                 if (mChanging) {
@@ -81,7 +84,7 @@ public class RichNoteEditText extends EditText {
                 mChanging = true;
                 int cursor = Math.min(text.length(), mChangeStart + mInserted);
                 if (mInserted == 1 && mChangeStart < text.length()
-                    && text.charAt(mChangeStart) == '\n') {
+                        && text.charAt(mChangeStart) == '\n') {
                     continueParagraph(mChangeStart);
                 } else if (mInserted > 0) {
                     convertMarkdown(cursor);
@@ -90,10 +93,12 @@ public class RichNoteEditText extends EditText {
             }
         });
     }
+
     /** 只在保存时生成格式快照，不在每次按键时序列化整篇笔记。 */
     public String richText() {
         return RichTextSpans.encode(getText());
     }
+
     /** 恢复旧笔记不执行 Markdown 转换，防止把原本想保留的符号误删。 */
     public void loadDocument(String plain, String rich) {
         mChanging = true;
@@ -102,11 +107,16 @@ public class RichNoteEditText extends EditText {
         setSelection(getText().length());
         mChanging = false;
     }
+
     private int contentWidth() {
         return Math.max(NoteCategories.dp(getContext(), 120),
-            (getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels
-        - NoteCategories.dp(getContext(), 68)) - getPaddingLeft() - getPaddingRight());
+                (getWidth() > 0
+                        ? getWidth()
+                        : getResources().getDisplayMetrics().widthPixels
+                                - NoteCategories.dp(getContext(), 68))
+                        - getPaddingLeft() - getPaddingRight());
     }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -116,66 +126,75 @@ public class RichNoteEditText extends EditText {
         for (RichTextSpans.Rule rule : getText().getSpans(0, length(), RichTextSpans.Rule.class)) {
             rule.width = contentWidth();
         }
-        for (RichTextSpans.LocalImage image : getText().getSpans(0, length(), RichTextSpans.LocalImage.class)) {
+        for (RichTextSpans.LocalImage image : getText().getSpans(0, length(),
+                RichTextSpans.LocalImage.class)) {
             android.graphics.drawable.Drawable drawable = image.getDrawable();
             int width = Math.min(contentWidth(), drawable.getIntrinsicWidth());
-            drawable.setBounds(0, 0, width, Math.max(1, Math.round((float)
-            drawable.getIntrinsicHeight() * width / drawable.getIntrinsicWidth())));
+            drawable.setBounds(0, 0, width, Math.max(1, Math.round(
+                    (float) drawable.getIntrinsicHeight() * width / drawable.getIntrinsicWidth())));
         }
         // 宽度变化后重算替换 Span 的行布局，图片始终完整位于正文内。
         post(this::requestLayout);
     }
+
     private int start() {
         return Math.max(0, Math.min(getSelectionStart(), getSelectionEnd()));
     }
+
     private int end() {
         return Math.max(0, Math.max(getSelectionStart(), getSelectionEnd()));
     }
+
     private int lineStart(int position) {
         return getText().toString().lastIndexOf('\n', Math.max(-1, position - 1)) + 1;
     }
+
     private int lineEnd(int position) {
         int result = getText().toString().indexOf('\n', position);
         return result < 0 ? length() : result;
     }
+
     private boolean matches(Object span, String action) {
         switch (action) {
-            case "bold":
+            case "bold" :
                 return span instanceof StyleSpan && ((StyleSpan) span).getStyle() == Typeface.BOLD;
-            case "italic":
-                return span instanceof StyleSpan && ((StyleSpan) span).getStyle() == Typeface.ITALIC;
-            case "underline":
+            case "italic" :
+                return span instanceof StyleSpan
+                        && ((StyleSpan) span).getStyle() == Typeface.ITALIC;
+            case "underline" :
                 return span instanceof UnderlineSpan;
-            case "strike":
+            case "strike" :
                 return span instanceof StrikethroughSpan;
-            case "inlineCode":
+            case "inlineCode" :
                 return span instanceof RichTextSpans.Code && !((RichTextSpans.Code) span).block;
-            default:
+            default :
                 return false;
         }
     }
+
     private Object inlineSpan(String action) {
         switch (action) {
-            case "bold":
+            case "bold" :
                 return new StyleSpan(Typeface.BOLD);
-            case "italic":
+            case "italic" :
                 return new StyleSpan(Typeface.ITALIC);
-            case "underline":
+            case "underline" :
                 return new UnderlineSpan();
-            case "strike":
+            case "strike" :
                 return new StrikethroughSpan();
-            default:
+            default :
                 return new RichTextSpans.Code();
         }
     }
+
     /** 只切换选中部分，保留跨越选区的格式左右两段。 */
     private void toggleInline(String action, int start, int end) {
         Editable text = getText();
         // 多个相邻 Span 也可能共同覆盖选区；不能只检查某一个是否单独覆盖。
         int coveredUntil = start;
         Object[] spans = text.getSpans(start, end, Object.class);
-        java.util.Arrays.sort(spans, (left, right) ->
-                text.getSpanStart(left) - text.getSpanStart(right));
+        java.util.Arrays.sort(spans,
+                (left, right) -> text.getSpanStart(left) - text.getSpanStart(right));
         for (Object span : spans) {
             if (matches(span, action) && text.getSpanStart(span) <= coveredUntil) {
                 coveredUntil = Math.max(coveredUntil, text.getSpanEnd(span));
@@ -200,11 +219,12 @@ public class RichNoteEditText extends EditText {
             text.setSpan(inlineSpan(action), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
+
     /** 行内样式只作用于选区；列表、引用、代码块按选区覆盖的自然段处理。 */
     public void performFormat(String action) {
         // 取消不稳定的自定义历史和段落字号功能；旧笔记格式仍可读取。
         if ("undo".equals(action) || "redo".equals(action) || "task".equals(action)
-            || action.matches("h[1-6]")) {
+                || action.matches("h[1-6]")) {
             return;
         }
         int a = start(), b = end();
@@ -214,12 +234,12 @@ public class RichNoteEditText extends EditText {
         }
         mChanging = true;
         if ("bold".equals(action) || "italic".equals(action) || "underline".equals(action)
-            || "strike".equals(action) || "inlineCode".equals(action)) {
+                || "strike".equals(action) || "inlineCode".equals(action)) {
             toggleInline(action, a, b);
         } else if ("rule".equals(action)) {
             getText().replace(a, b, "\n\uFFFC\n");
             getText().setSpan(new RichTextSpans.Rule(contentWidth()), a + 1, a + 2,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             setSelection(a + 3);
         } else {
             applyParagraph(action, a, b);
@@ -228,12 +248,14 @@ public class RichNoteEditText extends EditText {
         requestLayout();
         invalidate();
     }
+
     private boolean paragraphSpan(Object span) {
         return span instanceof RichTextSpans.Heading || span instanceof RichTextSpans.ListMark
-            || span instanceof RichTextSpans.Task || span instanceof RichTextSpans.TaskStyle
-            || span instanceof QuoteSpan || span instanceof RichTextSpans.CodeBlock
-            || span instanceof RichTextSpans.Code && ((RichTextSpans.Code) span).block;
+                || span instanceof RichTextSpans.Task || span instanceof RichTextSpans.TaskStyle
+                || span instanceof QuoteSpan || span instanceof RichTextSpans.CodeBlock
+                || span instanceof RichTextSpans.Code && ((RichTextSpans.Code) span).block;
     }
+
     private void clearParagraph(int a, int b) {
         for (Object span : getText().getSpans(a, b, Object.class)) {
             if (!paragraphSpan(span)) {
@@ -260,6 +282,7 @@ public class RichNoteEditText extends EditText {
             }
         }
     }
+
     private Object copyParagraphSpan(Object span) {
         if (span instanceof QuoteSpan) {
             return new QuoteSpan(0xff94a3b8);
@@ -275,6 +298,7 @@ public class RichNoteEditText extends EditText {
         }
         return null;
     }
+
     private void applyParagraph(String action, int from, int to) {
         int first = lineStart(from);
         int last = lineEnd(to > from && getText().charAt(to - 1) == '\n' ? to - 1 : to);
@@ -291,7 +315,8 @@ public class RichNoteEditText extends EditText {
                 span = new QuoteSpan(0xff94a3b8);
             } else if ("code".equals(action)) {
                 span = new RichTextSpans.CodeBlock(NoteCategories.dp(getContext(), 12));
-                getText().setSpan(new RichTextSpans.Code(true), a, b, Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+                getText().setSpan(new RichTextSpans.Code(true), a, b,
+                        Spanned.SPAN_INCLUSIVE_INCLUSIVE);
             }
             if (span != null) {
                 putParagraph(span, a, b);
@@ -302,13 +327,15 @@ public class RichNoteEditText extends EditText {
             a = b + 1;
         }
     }
+
     private void putParagraph(Object span, int a, int b) {
         getText().setSpan(span, a, b, Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         if (span instanceof RichTextSpans.Task) {
             getText().setSpan(new RichTextSpans.TaskStyle((RichTextSpans.Task) span), a, b,
-                Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+                    Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         }
     }
+
     /** 回车沿用列表或引用；空列表再次回车退出，避免无限生成空项目。 */
     private void continueParagraph(int newline) {
         int a = lineStart(newline);
@@ -319,15 +346,15 @@ public class RichNoteEditText extends EditText {
             }
             if (span instanceof RichTextSpans.ListMark) {
                 int n = ((RichTextSpans.ListMark) span).number;
-                continuation = new RichTextSpans.ListMark(n == 0 ? 0 : n + 1, NoteCategories.dp(getContext(), 32));
+                continuation = new RichTextSpans.ListMark(n == 0 ? 0 : n + 1,
+                        NoteCategories.dp(getContext(), 32));
             } else if (span instanceof QuoteSpan || span instanceof RichTextSpans.CodeBlock) {
                 continuation = copyParagraphSpan(span);
             }
             int spanStart = getText().getSpanStart(span);
             if (spanStart == newline) {
                 getText().removeSpan(span);
-            }
-            else {
+            } else {
                 getText().setSpan(span, spanStart, newline, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
@@ -339,10 +366,11 @@ public class RichNoteEditText extends EditText {
             putParagraph(continuation, newline + 1, newline + 1);
             if (continuation instanceof RichTextSpans.CodeBlock) {
                 getText().setSpan(new RichTextSpans.Code(true), newline + 1, newline + 1,
-                    Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+                        Spanned.SPAN_INCLUSIVE_INCLUSIVE);
             }
         }
     }
+
     /** 只解析光标所在行，不在每次输入时重新扫描整篇长笔记。 */
     private void convertMarkdown(int cursor) {
         int a = lineStart(cursor);
@@ -367,14 +395,11 @@ public class RichNoteEditText extends EditText {
             return;
         }
         // 优先匹配双符号，避免把 **粗体** 误识别为单星号斜体。
-        String[] expressions = {
-            "\\*\\*([^*\\n]+)\\*\\*$", "__([^_\\n]+)__$",
-            "~~([^~\\n]+)~~$", "\\+\\+([^+\\n]+)\\+\\+$", "`([^`\\n]+)`$",
-            "(?<!\\*)\\*([^*\\n]+)\\*$", "(?<!_)_([^_\\n]+)_$"
-        };
-        String[] actions = {
-            "bold", "bold", "strike", "underline", "inlineCode", "italic", "italic"
-        };
+        String[] expressions = {"\\*\\*([^*\\n]+)\\*\\*$", "__([^_\\n]+)__$", "~~([^~\\n]+)~~$",
+                "\\+\\+([^+\\n]+)\\+\\+$", "`([^`\\n]+)`$", "(?<!\\*)\\*([^*\\n]+)\\*$",
+                "(?<!_)_([^_\\n]+)_$"};
+        String[] actions = {"bold", "bold", "strike", "underline", "inlineCode", "italic",
+                "italic"};
         for (int i = 0; i < expressions.length; i++) {
             Matcher match = Pattern.compile(expressions[i]).matcher(line);
             if (!match.find()) {
@@ -384,11 +409,12 @@ public class RichNoteEditText extends EditText {
             String content = match.group(1);
             getText().replace(start, cursor, content);
             getText().setSpan(inlineSpan(actions[i]), start, start + content.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             setSelection(start + content.length());
             return;
         }
     }
+
     public void insertLink(String label, String url, int a, int b) {
         mChanging = true;
         a = Math.max(0, Math.min(a, length()));
@@ -410,48 +436,53 @@ public class RichNoteEditText extends EditText {
             }
         }
         getText().replace(a, b, label);
-        getText().setSpan(new URLSpan(url), a, a + label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        getText().setSpan(new URLSpan(url), a, a + label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setSelection(a + label.length());
         mChanging = false;
     }
+
     public void insertImage(String fileName, int position) {
         mChanging = true;
         int a = Math.max(0, Math.min(position, length()));
         getText().insert(a, "\n\uFFFC\n");
         getText().setSpan(new RichTextSpans.LocalImage(getContext(), fileName, contentWidth()),
-            a + 1, a + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                a + 1, a + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setSelection(a + 3);
         mChanging = false;
     }
+
     /** 仅接管四种格式快捷键，其余按键交还系统输入框处理。 */
     public boolean handleShortcut(KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN || !event.isCtrlPressed()) {
             return false;
         }
         switch (event.getKeyCode()) {
-            case KeyEvent.KEYCODE_B:
+            case KeyEvent.KEYCODE_B :
                 performFormat("bold");
                 return true;
-            case KeyEvent.KEYCODE_I:
+            case KeyEvent.KEYCODE_I :
                 performFormat("italic");
                 return true;
-            case KeyEvent.KEYCODE_U:
+            case KeyEvent.KEYCODE_U :
                 performFormat("underline");
                 return true;
-            case KeyEvent.KEYCODE_S:
+            case KeyEvent.KEYCODE_S :
                 if (event.isShiftPressed()) {
                     performFormat("strike");
                     return true;
                 }
                 return false;
-            default:
+            default :
                 return false;
         }
     }
+
     @Override
     public boolean onKeyShortcut(int keyCode, KeyEvent event) {
         return handleShortcut(event) || super.onKeyShortcut(keyCode, event);
     }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -459,28 +490,29 @@ public class RichNoteEditText extends EditText {
             mDownY = event.getY();
         }
         if (event.getActionMasked() == MotionEvent.ACTION_UP && getLayout() != null
-            && event.getEventTime() - event.getDownTime()
-                < android.view.ViewConfiguration.getLongPressTimeout()
-            && Math.abs(event.getX() - mDownX) + Math.abs(event.getY() - mDownY)
-        < NoteCategories.dp(getContext(), 10)) {
-            int line = getLayout().getLineForVertical(Math.max(0,
-                (int) event.getY() + getScrollY() - getTotalPaddingTop()));
+                && event.getEventTime() - event.getDownTime() < android.view.ViewConfiguration
+                        .getLongPressTimeout()
+                && Math.abs(event.getX() - mDownX)
+                        + Math.abs(event.getY() - mDownY) < NoteCategories.dp(getContext(), 10)) {
+            int line = getLayout().getLineForVertical(
+                    Math.max(0, (int) event.getY() + getScrollY() - getTotalPaddingTop()));
             float x = event.getX() + getScrollX() - getTotalPaddingLeft();
             float y = event.getY() + getScrollY() - getTotalPaddingTop();
             int offset = getLayout().getOffsetForHorizontal(line, x);
             // 最近字符位置可能落在链接边界；先排除正文行外的空白区域。
             boolean insideText = y >= getLayout().getLineTop(line)
-                    && y < getLayout().getLineBottom(line)
-                    && x >= getLayout().getLineLeft(line) && x < getLayout().getLineRight(line);
+                    && y < getLayout().getLineBottom(line) && x >= getLayout().getLineLeft(line)
+                    && x < getLayout().getLineRight(line);
             if (!hasSelection() && insideText) {
                 for (URLSpan link : getText().getSpans(offset, offset, URLSpan.class)) {
-                    if (offset < getText().getSpanStart(link) || offset >= getText().getSpanEnd(link)) {
+                    if (offset < getText().getSpanStart(link)
+                            || offset >= getText().getSpanEnd(link)) {
                         continue;
                     }
                     try {
-                        getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link.getURL())));
-                    }
-                    catch (android.content.ActivityNotFoundException e) {
+                        getContext().startActivity(
+                                new Intent(Intent.ACTION_VIEW, Uri.parse(link.getURL())));
+                    } catch (android.content.ActivityNotFoundException e) {
                         Toast.makeText(getContext(), "没有可打开链接的浏览器", Toast.LENGTH_SHORT).show();
                     }
                     return true;

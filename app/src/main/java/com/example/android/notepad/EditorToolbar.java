@@ -1,4 +1,5 @@
 package com.example.android.notepad;
+
 import android.content.Context;
 import android.util.AttributeSet;
 import android.view.View;
@@ -7,6 +8,7 @@ import android.widget.LinearLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.Toast;
+
 /** 固定在编辑区域底部；窗口随输入法缩小时，工具栏自然位于键盘上方。 */
 public class EditorToolbar extends LinearLayout {
     /** 工具栏不直接读写笔记，通过回调交由编辑页统一分发动作。 */
@@ -61,6 +63,7 @@ public class EditorToolbar extends LinearLayout {
         mFormats.setVisibility(mFormatsExpanded ? VISIBLE : GONE);
         super.onDetachedFromWindow();
     }
+
     public EditorToolbar(Context context, AttributeSet attrs) {
         super(context, attrs);
         setOrientation(VERTICAL);
@@ -70,15 +73,10 @@ public class EditorToolbar extends LinearLayout {
         mFormats = new HorizontalScrollView(context);
         mFormats.setHorizontalScrollBarEnabled(false);
         LinearLayout formats = new LinearLayout(context);
-        String[] labels = {
-            "B", "I", "U", "S",
-            "无序列表", "有序列表", "引用", "行内代码", "代码块", "复制代码", "清除段落格式"
-        };
-        String[] actions = {
-            "bold", "italic",
-            "underline", "strike", "bullet", "ordered", "quote", "inlineCode", "code",
-            "copyCode", "paragraph"
-        };
+        String[] labels = {"B", "I", "U", "S", "无序列表", "有序列表", "引用", "行内代码", "代码块", "复制代码",
+                "清除段落格式"};
+        String[] actions = {"bold", "italic", "underline", "strike", "bullet", "ordered", "quote",
+                "inlineCode", "code", "copyCode", "paragraph"};
         for (int i = 0; i < labels.length; i++) {
             addButton(formats, labels[i], actions[i], false);
         }
@@ -86,20 +84,18 @@ public class EditorToolbar extends LinearLayout {
         mFormats.setVisibility(GONE);
         addView(mFormats, new LayoutParams(-1, -2));
         LinearLayout main = new LinearLayout(context);
-        String[] mainLabels = {
-            "图片", "链接", "分割线", "T"
-        };
-        String[] mainActions = {
-            "image", "link", "rule", "formats"
-        };
+        String[] mainLabels = {"图片", "链接", "分割线", "T"};
+        String[] mainActions = {"image", "link", "rule", "formats"};
         for (int i = 0; i < mainLabels.length; i++) {
             addButton(main, mainLabels[i], mainActions[i], true);
         }
         addView(main, new LayoutParams(-1, -2));
     }
+
     public void setOnAction(OnAction listener) {
         mListener = listener;
     }
+
     /** 常驻栏等宽分配；格式栏允许横向滚动，避免小屏幕将文字挤出屏幕。 */
     private void addButton(LinearLayout row, String label, String action, boolean weighted) {
         ImageButton button = new ImageButton(getContext());
@@ -108,22 +104,22 @@ public class EditorToolbar extends LinearLayout {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         String description = label;
         switch (action) {
-            case "formats":
+            case "formats" :
                 description = "展开或收起文字格式";
                 break;
-            case "bold":
+            case "bold" :
                 description = "加粗选中文字";
                 break;
-            case "italic":
+            case "italic" :
                 description = "倾斜选中文字";
                 break;
-            case "underline":
+            case "underline" :
                 description = "选中文字添加下划线";
                 break;
-            case "strike":
+            case "strike" :
                 description = "选中文字添加删除线";
                 break;
-            default:
+            default :
                 break;
         }
         button.setContentDescription(description);
@@ -131,10 +127,11 @@ public class EditorToolbar extends LinearLayout {
         button.setPadding(padding, padding, padding, padding);
         button.setFocusable(false); // 点击工具时保留正文光标和输入法。
         android.util.TypedValue background = new android.util.TypedValue();
-        getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
+        getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
+                background, true);
         button.setBackgroundResource(background.resourceId);
         row.addView(button, new LayoutParams(weighted ? 0 : NoteCategories.dp(getContext(), 52),
-            NoteCategories.dp(getContext(), 56), weighted ? 1 : 0));
+                NoteCategories.dp(getContext(), 56), weighted ? 1 : 0));
         // 图标保留完整读屏名称，长按可查看用途，不靠图形猜测功能。
         final String hint = description;
         button.setOnLongClickListener(view -> {

@@ -4,9 +4,9 @@
      Licensed under the Apache License, Version 2.0 (the "License");
      you may not use this file except in compliance with the License.
      You may obtain a copy of the License at
-  
+
           http://www.apache.org/licenses/LICENSE-2.0
-  
+
      Unless required by applicable law or agreed to in writing, software
      distributed under the License is distributed on an "AS IS" BASIS,
      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -56,6 +56,9 @@
     <string name="delete_note_title">将这篇笔记移入回收站？</string>
     <string name="delete_note_message">之后可以在回收站恢复，正文、格式和图片会保留。</string>
     <string name="trash_title">回收站</string>
+    <string name="delete_forever">彻底删除</string>
+    <string name="delete_forever_message">彻底删除这 %1$d 篇笔记？删除后无法恢复。</string>
+    <string name="deleted_forever_notes">已彻底删除 %1$d 篇笔记</string>
     <string name="trash_empty">回收站是空的\n长按笔记可批量移入，之后也能恢复</string>
     <string name="move_to_trash">移入回收站</string>
     <string name="restore_note">恢复</string>

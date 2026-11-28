@@ -15,14 +15,10 @@ import android.widget.TextView;
 final class NoteCategories {
     static final int ALL = -1;
     static final String EXTRA_CATEGORY = "note_category";
-    private static final int[] LABELS = {
-            R.string.category_none, R.string.category_study,
-            R.string.category_work, R.string.category_life
-    };
-    private static final int[] ICONS = {
-            R.drawable.category_none, R.drawable.category_study,
-            R.drawable.category_work, R.drawable.category_life
-    };
+    private static final int[] LABELS = {R.string.category_none, R.string.category_study,
+            R.string.category_work, R.string.category_life};
+    private static final int[] ICONS = {R.drawable.category_none, R.drawable.category_study,
+            R.drawable.category_work, R.drawable.category_life};
 
     private NoteCategories() {
     }
@@ -40,7 +36,8 @@ final class NoteCategories {
         boolean all = category == ALL;
         int value = normalize(category);
         view.setText(all ? R.string.category_all : LABELS[value]);
-        Drawable icon = view.getResources().getDrawable(all ? R.drawable.category_all : ICONS[value]);
+        Drawable icon = view.getResources()
+                .getDrawable(all ? R.drawable.category_all : ICONS[value]);
         int size = dp(view.getContext(), 20);
         icon.setBounds(0, 0, size, size);
         view.setCompoundDrawables(icon, null, null, null);
@@ -69,8 +66,8 @@ final class NoteCategories {
             GradientDrawable background = new GradientDrawable();
             background.setCornerRadius(dp(context, 12));
             background.setColor(value == selected ? Color.rgb(219, 234, 254) : Color.WHITE);
-            background.setStroke(dp(context, 1), value == selected
-                    ? Color.rgb(37, 99, 235) : Color.rgb(226, 232, 240));
+            background.setStroke(dp(context, 1),
+                    value == selected ? Color.rgb(37, 99, 235) : Color.rgb(226, 232, 240));
             button.setBackgroundDrawable(background);
             // 压缩分类栏高度，仍保留完整名称和图标。
             button.setMinHeight(dp(context, 40));
@@ -83,7 +80,7 @@ final class NoteCategories {
 
     static ArrayAdapter<Integer> spinnerAdapter(Context context) {
         return new ArrayAdapter<Integer>(context, android.R.layout.simple_spinner_item,
-                new Integer[] { 0, 1, 2, 3 }) {
+                new Integer[]{0, 1, 2, 3}) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 TextView view = (TextView) super.getView(position, convertView, parent);

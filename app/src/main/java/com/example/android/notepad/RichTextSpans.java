@@ -1,4 +1,5 @@
 package com.example.android.notepad;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -24,6 +25,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.File;
+
 /** 原生富文本的绘制与格式编解码。只保存已知 Span，不执行外部标记或脚本。 */
 final class RichTextSpans {
     private RichTextSpans() {
@@ -34,17 +36,18 @@ final class RichTextSpans {
         Heading(int level) {
             this.level = Math.max(1, Math.min(6, level));
         }
+
         private void apply(TextPaint paint) {
-            float[] scales = {
-                1.65f, 1.45f, 1.28f, 1.16f, 1.08f, 1f
-            };
+            float[] scales = {1.65f, 1.45f, 1.28f, 1.16f, 1.08f, 1f};
             paint.setTextSize(paint.getTextSize() * scales[level - 1]);
             paint.setTypeface(Typeface.create(paint.getTypeface(), Typeface.BOLD));
         }
+
         @Override
         public void updateDrawState(TextPaint paint) {
             apply(paint);
         }
+
         @Override
         public void updateMeasureState(TextPaint paint) {
             apply(paint);
@@ -55,14 +58,17 @@ final class RichTextSpans {
         Code() {
             this(false);
         }
+
         Code(boolean block) {
             this.block = block;
         }
+
         @Override
         public void updateDrawState(TextPaint paint) {
             updateMeasureState(paint);
             paint.bgColor = Color.rgb(241, 245, 249);
         }
+
         @Override
         public void updateMeasureState(TextPaint paint) {
             paint.setTypeface(Typeface.MONOSPACE);
@@ -73,18 +79,21 @@ final class RichTextSpans {
         CodeBlock(int padding) {
             this.padding = padding;
         }
+
         @Override
         public int getLeadingMargin(boolean first) {
             return padding;
         }
+
         @Override
-        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top,
-            int baseline, int bottom, CharSequence text, int start, int end,
-            boolean first, android.text.Layout layout) {
+        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top, int baseline,
+                int bottom, CharSequence text, int start, int end, boolean first,
+                android.text.Layout layout) {
         }
+
         @Override
-        public void drawBackground(Canvas c, Paint p, int left, int right, int top,
-            int baseline, int bottom, CharSequence text, int start, int end, int line) {
+        public void drawBackground(Canvas c, Paint p, int left, int right, int top, int baseline,
+                int bottom, CharSequence text, int start, int end, int line) {
             int color = p.getColor();
             p.setColor(Color.rgb(241, 245, 249));
             c.drawRect(left, top, right, bottom, p);
@@ -99,21 +108,23 @@ final class RichTextSpans {
             this.number = number;
             this.size = size;
         }
+
         @Override
         public int getLeadingMargin(boolean first) {
             return size;
         }
+
         @Override
-        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top,
-            int baseline, int bottom, CharSequence text, int start, int end,
-            boolean first, android.text.Layout layout) {
+        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top, int baseline,
+                int bottom, CharSequence text, int start, int end, boolean first,
+                android.text.Layout layout) {
             if (!first || !(text instanceof Spanned)
-                || start != ((Spanned) text).getSpanStart(this)) {
+                    || start != ((Spanned) text).getSpanStart(this)) {
                 return;
             }
             if (number == 0) {
-                c.drawCircle(x + dir * size * .35f, (top + bottom) / 2f,
-                    Math.max(2, size * .07f), p);
+                c.drawCircle(x + dir * size * .35f, (top + bottom) / 2f, Math.max(2, size * .07f),
+                        p);
             } else {
                 c.drawText(number + ".", x, baseline, p);
             }
@@ -126,16 +137,18 @@ final class RichTextSpans {
             this.checked = checked;
             this.size = size;
         }
+
         @Override
         public int getLeadingMargin(boolean first) {
             return size;
         }
+
         @Override
-        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top,
-            int baseline, int bottom, CharSequence text, int start, int end,
-            boolean first, android.text.Layout layout) {
+        public void drawLeadingMargin(Canvas c, Paint p, int x, int dir, int top, int baseline,
+                int bottom, CharSequence text, int start, int end, boolean first,
+                android.text.Layout layout) {
             if (!first || !(text instanceof Spanned)
-                || start != ((Spanned) text).getSpanStart(this)) {
+                    || start != ((Spanned) text).getSpanStart(this)) {
                 return;
             }
             int saved = c.save();
@@ -147,10 +160,8 @@ final class RichTextSpans {
             box.setStyle(Paint.Style.STROKE);
             c.drawRect(x, y, x + edge, y + edge, box);
             if (checked) {
-                c.drawLine(x + edge * .18f, y + edge * .5f,
-                    x + edge * .42f, y + edge * .76f, box);
-                c.drawLine(x + edge * .42f, y + edge * .76f,
-                    x + edge * .85f, y + edge * .22f, box);
+                c.drawLine(x + edge * .18f, y + edge * .5f, x + edge * .42f, y + edge * .76f, box);
+                c.drawLine(x + edge * .42f, y + edge * .76f, x + edge * .85f, y + edge * .22f, box);
             }
             c.restoreToCount(saved);
         }
@@ -161,6 +172,7 @@ final class RichTextSpans {
         TaskStyle(Task task) {
             this.task = task;
         }
+
         @Override
         public void updateDrawState(TextPaint paint) {
             if (task.checked) {
@@ -174,14 +186,16 @@ final class RichTextSpans {
         Rule(int width) {
             this.width = width;
         }
+
         @Override
         public int getSize(Paint p, CharSequence text, int start, int end,
-            Paint.FontMetricsInt fm) {
+                Paint.FontMetricsInt fm) {
             return width;
         }
+
         @Override
-        public void draw(Canvas c, CharSequence text, int start, int end, float x,
-            int top, int y, int bottom, Paint paint) {
+        public void draw(Canvas c, CharSequence text, int start, int end, float x, int top, int y,
+                int bottom, Paint paint) {
             Paint line = new Paint(paint);
             line.setColor(Color.rgb(148, 163, 184));
             line.setStrokeWidth(2);
@@ -194,6 +208,7 @@ final class RichTextSpans {
             super(drawable(context, fileName, width));
             this.fileName = fileName;
         }
+
         private static BitmapDrawable drawable(Context context, String fileName, int width) {
             // 仅允许读取应用导入的图片名，格式数据不能任意访问本机路径。
             if (!fileName.matches("[a-f0-9-]+\\.jpg")) {
@@ -207,7 +222,7 @@ final class RichTextSpans {
             BitmapDrawable drawable = new BitmapDrawable(context.getResources(), bitmap);
             int fit = Math.max(1, Math.min(width, bitmap.getWidth()));
             drawable.setBounds(0, 0, fit,
-                Math.max(1, Math.round((float) bitmap.getHeight() * fit / bitmap.getWidth())));
+                    Math.max(1, Math.round((float) bitmap.getHeight() * fit / bitmap.getWidth())));
             return drawable;
         }
     }
@@ -258,11 +273,12 @@ final class RichTextSpans {
                 spans.put(entry);
             }
             return new JSONObject().put("version", 1).put("text", text.toString())
-                .put("spans", spans).toString();
+                    .put("spans", spans).toString();
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
     }
+
     /** 按白名单恢复格式；JSON 损坏或图片缺失时仍保留可编辑的纯文本正文。 */
     static void decode(Context context, Spannable text, String encoded, int width) {
         if (encoded == null || encoded.isEmpty()) {
@@ -287,64 +303,65 @@ final class RichTextSpans {
                 Object span = null;
                 String type = entry.optString("type");
                 switch (type) {
-                    case "style":
+                    case "style" :
                         span = new StyleSpan(entry.optInt("value", Typeface.BOLD));
                         break;
-                    case "underline":
+                    case "underline" :
                         span = new UnderlineSpan();
                         break;
-                    case "strike":
+                    case "strike" :
                         span = new StrikethroughSpan();
                         break;
-                    case "heading":
+                    case "heading" :
                         span = new Heading(entry.optInt("value", 1));
                         break;
-                    case "task":
-                        span = new Task(entry.optBoolean("checked"), NoteCategories.dp(context, 28));
+                    case "task" :
+                        span = new Task(entry.optBoolean("checked"),
+                                NoteCategories.dp(context, 28));
                         break;
-                    case "list":
+                    case "list" :
                         span = new ListMark(entry.optInt("value"), NoteCategories.dp(context, 32));
                         break;
-                    case "quote":
+                    case "quote" :
                         span = new android.text.style.QuoteSpan(0xff94a3b8);
                         break;
-                    case "code":
+                    case "code" :
                         span = new Code();
                         break;
-                    case "blockCode":
+                    case "blockCode" :
                         span = new Code(true);
                         break;
-                    case "codeBlock":
+                    case "codeBlock" :
                         span = new CodeBlock(NoteCategories.dp(context, 12));
                         break;
-                    case "rule":
+                    case "rule" :
                         span = new Rule(width);
                         break;
-                    case "image":
+                    case "image" :
                         try {
                             span = new LocalImage(context, entry.optString("file"), width);
-                        }
-                        catch (IllegalArgumentException ignored) { /* 保留图片占位文字，正文仍可编辑。 */
+                        } catch (IllegalArgumentException ignored) { /* 保留图片占位文字，正文仍可编辑。 */
                         }
                         break;
-                    case "url":
+                    case "url" :
                         String url = entry.optString("url");
                         if (url.matches("(?i)https?://.+")) {
                             span = new URLSpan(url);
                         }
                         break;
-                    default:
+                    default :
                         break;
                 }
                 if (span != null) {
                     int flags = entry.optInt("flags", Spanned.SPAN_INCLUSIVE_INCLUSIVE);
                     if (flags != Spanned.SPAN_INCLUSIVE_EXCLUSIVE
-                        && flags != Spanned.SPAN_INCLUSIVE_INCLUSIVE
-                        && flags != Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        && flags != Spanned.SPAN_EXCLUSIVE_INCLUSIVE) {
+                            && flags != Spanned.SPAN_INCLUSIVE_INCLUSIVE
+                            && flags != Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            && flags != Spanned.SPAN_EXCLUSIVE_INCLUSIVE) {
                         flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
                     }
-                    if (span instanceof ImageSpan || span instanceof Rule || span instanceof URLSpan) {
+                    if (span instanceof ImageSpan || span instanceof Rule
+                            || span instanceof URLSpan) {
                         flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
                     }
                     if (start == end && flags == Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) {

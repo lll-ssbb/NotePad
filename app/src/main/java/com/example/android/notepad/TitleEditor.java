@@ -41,8 +41,7 @@ public class TitleEditor extends Activity {
     public static final String EDIT_TITLE_ACTION = "com.android.notepad.action.EDIT_TITLE";
 
     // Creates a projection that returns the note ID and the note contents.
-    private static final String[] PROJECTION = new String[] {
-            NotePad.Notes._ID, // 0
+    private static final String[] PROJECTION = new String[]{NotePad.Notes._ID, // 0
             NotePad.Notes.COLUMN_NAME_TITLE, // 1
     };
 
@@ -82,12 +81,11 @@ public class TitleEditor extends Activity {
          * android.content.AsyncQueryHandler or android.os.AsyncTask.
          */
 
-        mCursor = managedQuery(
-            mUri,        // The URI for the note that is to be retrieved.
-            PROJECTION,  // The columns to retrieve
-            null,        // No selection criteria are used, so no where columns are needed.
-            null,        // No where columns are used, so no where values are needed.
-            null         // No sort order is needed.
+        mCursor = managedQuery(mUri, // The URI for the note that is to be retrieved.
+                PROJECTION, // The columns to retrieve
+                null, // No selection criteria are used, so no where columns are needed.
+                null, // No where columns are used, so no where values are needed.
+                null // No sort order is needed.
         );
 
         // Gets the View ID for the EditText box
@@ -154,11 +152,10 @@ public class TitleEditor extends Activity {
              * local database, the block will be momentary, but in a real app you should use
              * android.content.AsyncQueryHandler or android.os.AsyncTask.
              */
-            getContentResolver().update(
-                mUri,    // The URI for the note to update.
-                values,  // The values map containing the columns to update and the values to use.
-                null,    // No selection criteria is used, so no "where" columns are needed.
-                null     // No "where" columns are used, so no "where" values are needed.
+            getContentResolver().update(mUri, // The URI for the note to update.
+                    values, // The values map containing the columns to update and the values to use.
+                    null, // No selection criteria is used, so no "where" columns are needed.
+                    null // No "where" columns are used, so no "where" values are needed.
             );
 
         }

@@ -70,14 +70,13 @@ public class NotesLiveFolder extends Activity {
             liveFolderIntent.putExtra(LiveFolders.EXTRA_LIVE_FOLDER_NAME, foldername);
 
             // Adds the display icon of the live folder as an Extra resource.
-            ShortcutIconResource foldericon =
-                Intent.ShortcutIconResource.fromContext(this, R.drawable.live_folder_notes);
+            ShortcutIconResource foldericon = Intent.ShortcutIconResource.fromContext(this,
+                    R.drawable.live_folder_notes);
             liveFolderIntent.putExtra(LiveFolders.EXTRA_LIVE_FOLDER_ICON, foldericon);
 
             // Add the display mode of the live folder as an integer. The specified
             // mode causes the live folder to display as a list.
-            liveFolderIntent.putExtra(
-                    LiveFolders.EXTRA_LIVE_FOLDER_DISPLAY_MODE,
+            liveFolderIntent.putExtra(LiveFolders.EXTRA_LIVE_FOLDER_DISPLAY_MODE,
                     LiveFolders.DISPLAY_MODE_LIST);
 
             /*
@@ -90,8 +89,8 @@ public class NotesLiveFolder extends Activity {
              *
              * As a result, Note Editor is triggered and gets a single note to retrieve by ID.
              */
-            Intent returnIntent
-                    = new Intent(Intent.ACTION_EDIT, NotePad.Notes.CONTENT_ID_URI_PATTERN);
+            Intent returnIntent = new Intent(Intent.ACTION_EDIT,
+                    NotePad.Notes.CONTENT_ID_URI_PATTERN);
             liveFolderIntent.putExtra(LiveFolders.EXTRA_LIVE_FOLDER_BASE_INTENT, returnIntent);
 
             /* Creates an ActivityResult object to propagate back to HOME. Set its result indicator
