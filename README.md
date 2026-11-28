@@ -41,7 +41,7 @@
 
 ## 二、页面示例
 
-以下为项目迭代期间的模拟器截图，用于展示布局和配色。旧截图中的编辑工具栏文字、统计栏可能与当前版本不同；当前使用原生图标工具栏，并支持上述回收站功能。
+以下为当前版本的模拟器实机截图，使用临时演示笔记展示功能；截图完成后已清理演示数据。
 
 | 列表：标题、更新时间和分类 | 卡片：增加正文摘要 |
 | --- | --- |
@@ -52,6 +52,14 @@
 | ![搜索与分类](docs/screenshots/search-category.png) | ![编辑页示例](docs/screenshots/native-editor.png) |
 
 ![背景配色选择](docs/screenshots/background-palettes.png)
+
+| 回收站：查看和恢复已回收笔记 | 批量选择：连续勾选多篇笔记 |
+| --- | --- |
+| ![回收站](docs/screenshots/recycle-bin.png) | ![批量选择](docs/screenshots/batch-selection.png) |
+
+彻底删除需要再次确认，取消操作不会删除笔记：
+
+![彻底删除确认](docs/screenshots/permanent-delete.png)
 
 ## 三、编辑器怎么使用？
 
