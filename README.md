@@ -4,6 +4,21 @@
 
 编辑器通过 Android 原生 `EditText + Span` 实时显示格式，不依赖 WebView、HTML、CSS 或第三方富文本编辑器。笔记和导入图片保存在本机。
 
+<a id="contents"></a>
+
+## 目录
+
+| 阅读内容 | 快速入口 |
+| --- | --- |
+| 原版对照与新增功能 | [功能对照](#features) |
+| 功能截图与操作介绍 | [列表与卡片](#screen-home) · [搜索分类](#screen-search) · [编辑器](#screen-editor) · [背景配色](#screen-palette) · [回收站与批量操作](#screen-trash) |
+| 编辑器使用方法 | [标题、格式、Markdown、图片与链接](#editor-guide) |
+| 实现原理与关键代码 | [架构与字段](#implementation) · [搜索筛选](#code-search) · [局部格式](#code-format) · [文档保存](#code-save) · [回收与彻底删除](#code-trash) · [数据库升级](#code-upgrade) |
+| 运行与验证 | [构建步骤](#build) · [测试与验收](#testing) |
+| 维护与范围 | [代码规范](#code-style) · [当前限制](#limitations) · [项目来源](#credits) |
+
+<a id="features"></a>
+
 ## 一、与原版 NotePad 相比，新增了什么？
 
 对比基准为上游教学仓库的 `main` 分支。原版已经提供新增、编辑、删除、自动保存、独立的标题字段、标题修改入口，以及“粘贴为新笔记”。这些基础能力被保留或改进，不作为本项目全新实现的功能。
@@ -39,27 +54,105 @@
 
 回收站不会自动清空。恢复保留原标题、正文、格式、分类、图片引用和原编辑时间；**彻底删除后无法恢复**。确认期间已恢复的笔记不会被永久删除操作误删。
 
+[返回目录](#contents)
+
+<a id="screenshots"></a>
+
 ## 二、页面示例
 
-以下为当前版本的模拟器实机截图，使用临时演示笔记展示功能；截图完成后已清理演示数据。
+以下 **8 张完整页面截图 + 3 张局部放大图** 来自当前版本模拟器。局部图只裁剪原截图，方便查看控件细节；截图中的 `README…` 是临时演示笔记标识。演示数据在截图后已清理，不代表应用预置内容。
 
-| 列表：标题、更新时间和分类 | 卡片：增加正文摘要 |
+<a id="screen-home"></a>
+
+### 2.1 首页：列表与卡片展示
+
+| 列表模式 | 双列卡片模式 |
 | --- | --- |
-| ![列表模式](docs/screenshots/notes-list.png) | ![卡片模式](docs/screenshots/notes-cards.png) |
+| ![列表模式：标题、更新时间、分类及悬浮新增按钮](docs/screenshots/notes-list.png) | ![双列卡片模式：标题与正文摘要](docs/screenshots/notes-cards.png) |
 
-| 搜索与分类共同筛选 | 原生编辑器 |
+**功能介绍：** 列表适合快速查找标题，每条记录显示中国标准时间和分类；卡片额外展示正文摘要，适合浏览内容。两种模式使用同一份笔记数据。
+
+**如何操作：** 点击分类栏右下方的两个展示图标切换，应用记住上次选择。右下角加号直接进入新增页面；按钮固定在屏幕位置，闲置 3 秒后渐隐，触摸或滚动后重新出现。
+
+**查看效果：** 切换展示方式不会改动笔记正文；选择分类后点击加号，新笔记会继承该分类。
+
+[返回目录](#contents)
+
+<a id="screen-search"></a>
+
+### 2.2 搜索与分类：组合缩小查找范围
+
+| 搜索结果 | 搜索与分类栏局部放大 |
 | --- | --- |
-| ![搜索与分类](docs/screenshots/search-category.png) | ![编辑页示例](docs/screenshots/native-editor.png) |
+| ![搜索框输入 README，并选择学习分类后的结果](docs/screenshots/search-category.png) | ![局部放大：搜索框、分类图标及展示切换按钮](docs/screenshots/search-controls-detail.png) |
 
-![背景配色选择](docs/screenshots/background-palettes.png)
+**功能介绍：** 关键词同时匹配标题和完整正文，再与“未分类、学习、工作、生活”组合筛选。“全部”是筛选入口，不是第五种笔记分类。
 
-| 回收站：查看和恢复已回收笔记 | 批量选择：连续勾选多篇笔记 |
+**如何操作：** 在搜索框输入关键词，点击分类图标；清空关键词可保留分类筛选，点“全部”可取消分类限制。图中输入 `README` 后选择“学习”，只展示同时满足两个条件的笔记。
+
+**查看效果：** 查询覆盖完整正文，卡片摘要的长度不会限制搜索范围。回收站也支持同样的搜索和分类操作。
+
+[返回目录](#contents)
+
+<a id="screen-editor"></a>
+
+### 2.3 编辑页：独立标题、统计与原生格式工具栏
+
+![原生编辑器完整页面：分类、标题、保存统计、正文及底部图标工具栏](docs/screenshots/native-editor.png)
+
+**功能介绍：** 标题、正文独立编辑，分类在顶部选择；标题下展示最后保存时间与实时字数。底部使用图标表示图片、链接、分割线和格式展开入口。
+
+**如何操作：** 选中文字后点 `T` 展开格式栏，再选择加粗、斜体、下划线或删除线；长按图标可查看用途。格式栏可左右滑动以访问更多段落功能。点击保存或离开页面时保存笔记。
+
+| 分类、标题与统计局部放大 | 底部格式工具栏局部放大 |
 | --- | --- |
-| ![回收站](docs/screenshots/recycle-bin.png) | ![批量选择](docs/screenshots/batch-selection.png) |
+| ![局部放大：编辑分类、独立标题、最后保存时间与正文字数](docs/screenshots/editor-statistics-detail.png) | ![局部放大：加粗、斜体、下划线、删除线、列表、引用和插入入口](docs/screenshots/editor-toolbar-detail.png) |
 
-彻底删除需要再次确认，取消操作不会删除笔记：
+**查看效果：** 格式直接绘制在正文中，不需要切换预览页。完整截图展示工具栏展开状态；具体格式支持与输入规则见[编辑器使用方法](#editor-guide)。
 
-![彻底删除确认](docs/screenshots/permanent-delete.png)
+[返回目录](#contents)
+
+<a id="screen-palette"></a>
+
+### 2.4 背景配色：保存用户的阅读偏好
+
+![背景配色选择对话框：清爽灰、雾蓝、薄荷绿、暖米白](docs/screenshots/background-palettes.png)
+
+**功能介绍：** 提供清爽灰、雾蓝、薄荷绿、暖米白四种浅色背景；页面与悬浮加号采用对应配色，系统状态栏保持蓝色。
+
+**如何操作：** 首页右上角更多菜单 → 背景配色 → 选择一种颜色。重新打开应用后继续使用所选方案。
+
+**查看效果：** 图中背景变暗是系统对话框的遮罩；关闭对话框后恢复所选页面配色。
+
+[返回目录](#contents)
+
+<a id="screen-trash"></a>
+
+### 2.5 回收站与批量选择：先回收，再按需恢复
+
+| 回收站列表 | 连续勾选两篇笔记 |
+| --- | --- |
+| ![回收站页面：可搜索、按分类筛选的已回收笔记](docs/screenshots/recycle-bin.png) | ![回收站多选状态：已选两项，可全选或批量恢复](docs/screenshots/batch-selection.png) |
+
+**功能介绍：** 回收后的笔记从首页隐藏，但仍保留标题、正文、分类、格式和图片引用。回收站支持恢复；长按进入多选后可继续点击其他条目，不必反复长按。
+
+**如何操作：** 首页长按 → 连续勾选 → 移入回收站；进入更多菜单 → 回收站，点击单篇选择恢复，或长按多选后批量恢复。图中批量选择发生在回收站，因此顶部主要操作为“恢复”。
+
+**查看效果：** 顶部显示所选数量，选中条目显示勾选标记。全选只选择当前搜索与分类结果；修改筛选条件会清除选区。恢复后可在首页原分类中找到笔记。
+
+### 2.6 彻底删除：单篇和批量操作均需确认
+
+![批量彻底删除确认对话框：显示两篇笔记及无法恢复提示](docs/screenshots/permanent-delete.png)
+
+**功能介绍：** 回收站中的笔记可以永久移除，支持单篇或批量操作，确认框明确显示数量与“无法恢复”提示。
+
+**如何操作：** 回收站点击单篇 → 彻底删除 → 再次确认；批量操作为长按多选 → 顶部更多菜单 → 彻底删除 → 确认。
+
+**查看效果：** 点“取消”保留记录；确认后从数据库移除，无法再恢复。当前不自动清理孤立图片文件，详细边界见[当前范围](#limitations)。
+
+[返回目录](#contents)
+
+<a id="editor-guide"></a>
 
 ## 三、编辑器怎么使用？
 
@@ -111,6 +204,10 @@
 - **图片**：点击底部图片图标，从系统文件选择器导入。原始文件限制为 20 MB，后台检查并采样压缩，最长边不超过 1200 像素，复制到应用私有目录。
 - **链接**：点击链接图标，填写完整的 `http://` 或 `https://` 地址；可自定义锚文本，留空使用地址。短按正文链接调用外部浏览器，长按保留文字选择行为。
 - **分割线**：点击分割线图标，在选区或光标位置插入。
+
+[返回目录](#contents)
+
+<a id="implementation"></a>
 
 ## 四、实现原理与代码位置
 
@@ -164,6 +261,185 @@ NoteEditor：标题、正文、分类、保存与插入操作
 
 页面重建时保留笔记 URI、正文、格式和光标；从图片选择器返回时不重新加载并覆盖草稿。图片解码、采样和压缩在后台完成；恢复图片只接受导入时生成的受限文件名。
 
+<a id="key-code"></a>
+
+### 关键代码：功能如何落到实现
+
+以下片段摘自当前源码，保留实际字段名和方法名；它们依赖所在类的成员与辅助方法，用于阅读实现，不是可独立运行的示例。点击源文件链接可查看完整上下文。
+
+<a id="code-search"></a>
+
+#### 4.1 搜索与分类共用后台查询
+
+源码：[NotesList.java](app/src/main/java/com/example/android/notepad/NotesList.java)，`onCreateLoader()`。
+
+```java
+public Loader<Cursor> onCreateLoader(int id, Bundle args) {
+    mEmptyView.setText(R.string.notes_loading);
+    String selection = null;
+    String[] selectionArgs = null;
+    if (!mSearchQuery.isEmpty()) {
+        // 参数绑定避免将用户输入拼接进 SQL；转义通配符以按原文字面查询。
+        String escapedQuery = mSearchQuery.replace("\\", "\\\\").replace("%", "\\%")
+                .replace("_", "\\_");
+        String pattern = "%" + escapedQuery + "%";
+        selection = "(" + NotePad.Notes.COLUMN_NAME_TITLE + " LIKE ? ESCAPE '\\' OR "
+                + NotePad.Notes.COLUMN_NAME_NOTE + " LIKE ? ESCAPE '\\')";
+        selectionArgs = new String[]{pattern, pattern};
+    }
+
+    if (mCategoryFilter != NoteCategories.ALL) {
+        // 分类条件与已加括号的标题/正文条件使用 AND 组合，避免 OR 越过分类。
+        String categorySelection = NotePad.Notes.COLUMN_NAME_CATEGORY + " = ?";
+        if (selection == null) {
+            selection = categorySelection;
+            selectionArgs = new String[]{String.valueOf(mCategoryFilter)};
+        } else {
+            selection += " AND " + categorySelection;
+            selectionArgs = new String[]{selectionArgs[0], selectionArgs[1],
+                    String.valueOf(mCategoryFilter)};
+        }
+    }
+
+    // 列表与卡片共享后台查询，仅加载 240 字符摘要，不读取完整长文。
+    return new CursorLoader(this, getIntent().getData(), PROJECTION, selection, selectionArgs,
+            mInTrash
+                    ? NotePad.Notes.COLUMN_NAME_DELETED_AT + " DESC, _id DESC"
+                    : NotePad.Notes.DEFAULT_SORT_ORDER);
+}
+```
+
+**原理：** 先把用户输入的 `%`、`_` 和反斜线转义，再通过 `?` 参数绑定查询。标题和正文的 `OR` 条件加括号后再追加分类 `AND`，避免正文匹配绕过分类条件；`CursorLoader` 在后台读取数据，减少主线程阻塞。
+
+<a id="code-format"></a>
+
+#### 4.2 只切换选区格式，保留选区外样式
+
+源码：[RichNoteEditText.java](app/src/main/java/com/example/android/notepad/RichNoteEditText.java)，`toggleInline()`。
+
+```java
+private void toggleInline(String action, int start, int end) {
+    Editable text = getText();
+    // 多个相邻 Span 也可能共同覆盖选区；不能只检查某一个是否单独覆盖。
+    int coveredUntil = start;
+    Object[] spans = text.getSpans(start, end, Object.class);
+    java.util.Arrays.sort(spans,
+            (left, right) -> text.getSpanStart(left) - text.getSpanStart(right));
+    for (Object span : spans) {
+        if (matches(span, action) && text.getSpanStart(span) <= coveredUntil) {
+            coveredUntil = Math.max(coveredUntil, text.getSpanEnd(span));
+        }
+    }
+    boolean covered = coveredUntil >= end;
+    for (Object span : spans) {
+        if (!matches(span, action)) {
+            continue;
+        }
+        int a = text.getSpanStart(span), b = text.getSpanEnd(span);
+        text.removeSpan(span);
+        if (a < start) {
+            text.setSpan(inlineSpan(action), a, start, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (b > end) {
+            text.setSpan(inlineSpan(action), end, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+    if (!covered) {
+        // 选区边界不继续扩张，之后在选区外输入不会沿用本次格式。
+        text.setSpan(inlineSpan(action), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+}
+```
+
+**原理：** 先判断选区是否已被同类样式完整覆盖，再移除相交样式并保留左右两段；未完整覆盖时才给选区添加新样式。例如整句已加粗、只选中中间两字取消加粗，两侧仍保留粗体。`SPAN_EXCLUSIVE_EXCLUSIVE` 控制区间边界，避免在选区外继续输入时无意扩展格式。
+
+<a id="code-save"></a>
+
+#### 4.3 正文与格式一起保存，避免区间错位
+
+源码：[NoteEditor.java](app/src/main/java/com/example/android/notepad/NoteEditor.java)，`writeDocument()`；格式编解码见 [RichTextSpans.java](app/src/main/java/com/example/android/notepad/RichTextSpans.java)。
+
+```java
+private void writeDocument(String[] document) {
+    ContentValues values = new ContentValues();
+    for (int i = 0; i < PROJECTION.length; i++) {
+        values.put(PROJECTION[i], document[i]);
+    }
+    long modifiedTime = System.currentTimeMillis();
+    values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, modifiedTime);
+    if (getContentResolver().update(mUri, values, null, null) > 0) {
+        mModifiedTime = modifiedTime;
+        refreshStatistics();
+    }
+}
+```
+
+**原理：** `document` 按编辑页 `PROJECTION` 的顺序包含标题、正文、格式 JSON 和分类。它们在同一次更新中写入，防止正文已保存而样式范围仍对应旧文字；保存成功后再刷新显示时间。上层保存逻辑会先判断是否变化，避免单纯打开笔记就改变修改时间。
+
+<a id="code-trash"></a>
+
+#### 4.4 回收、恢复与彻底删除的状态保护
+
+源码：[TrashOperations.java](app/src/main/java/com/example/android/notepad/TrashOperations.java)。
+
+```java
+static int setTrashed(ContentResolver resolver, long[] ids, boolean trashed) {
+    if (ids.length == 0) {
+        return 0;
+    }
+    String selection = selectedIdsWhere(ids) + " AND " + NotePad.Notes.COLUMN_NAME_DELETED_AT
+            + (trashed ? " = 0" : " > 0");
+    ContentValues values = new ContentValues();
+    values.put(NotePad.Notes.COLUMN_NAME_DELETED_AT, trashed ? System.currentTimeMillis() : 0L);
+    // 一次 UPDATE 原子完成整批操作；重复回收／恢复不改变原来的时间。
+    return resolver.update(NotePad.Notes.CONTENT_URI, values, selection, null);
+}
+```
+
+```java
+static int permanentlyDelete(ContentResolver resolver, long[] ids) {
+    if (ids.length == 0) {
+        return 0;
+    }
+    String selection = selectedIdsWhere(ids) + " AND " + NotePad.Notes.COLUMN_NAME_DELETED_AT
+            + " > 0";
+    return resolver.delete(NotePad.Notes.CONTENT_URI, selection, null);
+}
+```
+
+**原理：** 回收／恢复仅修改 `deleted_at`，保留正文、格式和原修改时间；每次批量操作只执行一次数据库写入。`selectedIdsWhere()` 校验正数 ID 并生成选区条件；彻底删除还要求 `deleted_at > 0`，即使确认期间记录已恢复，也不会误删正常笔记。界面的二次确认与数据库状态条件共同保护操作边界。
+
+<a id="code-upgrade"></a>
+
+#### 4.5 数据库升级保留原有笔记
+
+源码：[NotePadProvider.java](app/src/main/java/com/example/android/notepad/NotePadProvider.java)，`DatabaseHelper.onUpgrade()`。
+
+```java
+public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+
+    // 原地追加分类列；旧笔记自动归入未分类，保留标题、正文及时间。
+    if (oldVersion < 3) {
+        db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                + NotePad.Notes.COLUMN_NAME_CATEGORY + " INTEGER NOT NULL DEFAULT 0");
+    }
+    // 新增格式列，不转换或删除任何旧正文。
+    if (oldVersion < 4) {
+        db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                + NotePad.Notes.COLUMN_NAME_RICH_TEXT + " TEXT NOT NULL DEFAULT ''");
+    }
+    // 软删除只追加状态列，升级时所有旧笔记仍为正常状态，不清库。
+    if (oldVersion < 5) {
+        db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                + NotePad.Notes.COLUMN_NAME_DELETED_AT + " INTEGER NOT NULL DEFAULT 0");
+    }
+}
+```
+
+**原理：** 按旧版本逐步追加分类、格式和回收时间字段，不通过删除旧表重建数据库。默认分类为未分类、格式为空、回收时间为 0，使旧笔记仍能正常读取；从较早版本升级时可依次执行多个分支。
+
+[返回目录](#contents)
+
 ### 主要文件
 
 | 文件 | 职责 |
@@ -179,6 +455,10 @@ NoteEditor：标题、正文、分类、保存与插入操作
 | `RoundedListLayout.java` | 列表最外层圆角裁剪 |
 
 Java 源码位于 `app/src/main/java/com/example/android/notepad/`，界面和图标资源位于 `app/src/main/res/`，测试位于 `app/src/androidTest/java/com/example/android/notepad/`。
+
+[返回目录](#contents)
+
+<a id="build"></a>
 
 ## 五、构建与运行
 
@@ -206,6 +486,10 @@ Java 源码位于 `app/src/main/java/com/example/android/notepad/`，界面和�
 ```
 
 APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。只有依赖已经缓存时才可追加 `--offline`。首次构建需要联网；Wrapper 的镜像地址见 `gradle/wrapper/gradle-wrapper.properties`。
+
+[返回目录](#contents)
+
+<a id="testing"></a>
 
 ## 六、测试与验收
 
@@ -239,6 +523,10 @@ adb shell am instrument -w -e class com.example.android.notepad.NotePadActivityT
 6. 进入回收站搜索并恢复一篇，检查原分类、正文、格式仍然保留。
 7. 对剩余测试笔记执行彻底删除，先取消、再确认，检查它从回收站消失且不能恢复。
 
+[返回目录](#contents)
+
+<a id="code-style"></a>
+
 ## 七、代码规范
 
 - UTF-8 编码、4 空格缩进、文件末尾换行，清理行尾空格；通用规则见 `.editorconfig`。
@@ -251,6 +539,10 @@ adb shell am instrument -w -e class com.example.android.notepad.NotePadActivityT
 
 安装了 Eclipse JDT 的环境可用其 `org.eclipse.jdt.core.JavaCodeFormatter` 应用读取上述配置；Android Studio 日常编辑仍以 `.editorconfig` 为基础。
 
+[返回目录](#contents)
+
+<a id="limitations"></a>
+
 ## 八、当前范围与后续方向
 
 - 当前没有账号、云同步、导入导出、备份恢复、历史版本、笔记置顶或自定义多标签。
@@ -260,6 +552,12 @@ adb shell am instrument -w -e class com.example.android.notepad.NotePadActivityT
 - 彻底删除移除数据库记录；当前未实现孤立图片文件的自动回收，不应将其描述为安全擦除或完整存储清理。
 - 最低系统版本仅为工程声明，实际验证以文中模拟器环境为准。
 
+[返回目录](#contents)
+
+<a id="credits"></a>
+
 ## 九、来源
 
 原始教学项目：[fjnu-cse/NotePad](https://github.com/fjnu-cse/NotePad)。原示例解析：[Android Sample—NotePad 解析](https://blog.csdn.net/llfjfz/article/details/67638499)。原有 Android Open Source Project 源文件的版权和 Apache 2.0 声明继续保留。
+
+[返回目录](#contents)
